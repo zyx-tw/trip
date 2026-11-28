@@ -1,6 +1,7 @@
 "use client"
 
 import { Photo } from "@/components/photo"
+import { parseNote, type Span } from "@/lib/note"
 import type { Place } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -33,11 +34,13 @@ export function PlaceDetail({
         </span>
       )}
       {place.note && (
-        <span className="mt-3 flex flex-col gap-2 text-caption">
-          {noteLines(place.note).map((line, i) => (
-            <span key={i} className="flex flex-col">
-              {line.label && <span className="font-semibold text-muted-foreground">{line.label}</span>}
-              {line.text}
+        <span className="mt-3 flex flex-col gap-1.5 text-caption">
+          {parseNote(place.note).map((block, i) => (
+            <span key={i} className={cn("block", block.bullet && "relative pl-4")}>
+              {block.bullet && <span className="absolute left-1 text-muted-foreground">•</span>}
+              {block.spans.map((span, j) => (
+                <NoteSpan key={j} span={span} />
+              ))}
             </span>
           ))}
         </span>
@@ -71,15 +74,21 @@ export function PlaceLinks({ links }: { links: Link[] }) {
   )
 }
 
-/** A note's lines; a line starting with a short label and a full-width colon (U+FF1A) splits into the two. */
-export function noteLines(note: string): { label?: string; text: string }[] {
-  return note
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const colon = line.indexOf("：")
-      const text = line.slice(colon + 1).trim()
-      return colon > 0 && colon <= 5 && text ? { label: line.slice(0, colon), text } : { text: line }
-    })
+
+function NoteSpan({ span }: { span: Span }) {
+  if (span.href)
+    return (
+      <a
+        href={span.href}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="underline underline-offset-2"
+      >
+        {span.text}
+      </a>
+    )
+  if (span.bold) return <strong className="font-semibold">{span.text}</strong>
+  if (span.figure) return <span className="font-medium tabular-nums">{span.text}</span>
+  return span.text
 }
