@@ -1,10 +1,12 @@
-import { signedIn } from "@/lib/server/auth"
+import { canSee, signedIn } from "@/lib/server/auth"
 import { subscribe } from "@/lib/server/events"
 
 // Server-sent events: "change" each time the trip is written, so the page refetches.
 export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/events">) {
-  if (!(await signedIn(req.headers.get("cookie")))) return new Response(null, { status: 401 })
+  const who = await signedIn(req.headers.get("cookie"))
+  if (!who) return new Response(null, { status: 401 })
   const { id } = await ctx.params
+  if (!canSee(who, id)) return new Response(null, { status: 404 })
   const encoder = new TextEncoder()
   let stop = () => {}
   const stream = new ReadableStream({

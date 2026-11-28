@@ -39,7 +39,7 @@ export const CATEGORY_EMOJI: Record<Category, string> = {
 export type Place = {
   id: string
   tripId: string
-  /** The day it is planned for, YYYY-MM-DD, or null while it is only a candidate. */
+  /** The day it is planned for, YYYY-MM-DD, or null while it is only saved (收藏). */
   day: string | null
   position: number
   /** When to be there, HH:MM in the trip's time zone, or null. Transit to it arrives by then. */
@@ -64,7 +64,12 @@ export type Place = {
   photos: string[]
   /** Other pages about the place: its own site, Instagram, Tabelog. */
   pages: PageLink[]
+  /** Who goes; empty means everyone on the trip. */
+  attendees: Person[]
 }
+
+/** Someone who signed in through auth.zyx.tw. The owner's id is "owner". */
+export type Person = { id: string; name: string }
 
 export type PageLink = { label: string; url: string }
 
@@ -78,7 +83,8 @@ export type Trip = {
   note: string
 }
 
-export type TripWithPlaces = Trip & { places: Place[] }
+/** A trip with its places and the people who may see it, the owner first. */
+export type TripWithPlaces = Trip & { members: Person[]; places: Place[] }
 
 /** One way to get from a place to the next one on the same day. */
 export type Leg = {

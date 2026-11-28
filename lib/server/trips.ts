@@ -3,10 +3,12 @@ import { COUNTRIES } from "../countries"
 import {
   CATEGORIES,
   type Category,
+  type Person,
   type Place,
   type Trip,
   type TripWithPlaces,
 } from "../types"
+import type { Viewer } from "./auth"
 import { db } from "./db"
 import { emit } from "./events"
 import { tripLegs } from "./routing"
@@ -40,7 +42,13 @@ const toTrip = (r: Row): Trip => ({
   note: String(r.note),
 })
 
-const toPlace = (r: Row): Place => ({
+/** Everyone who signed in here, by id: the names to show for attendees and members. */
+const names = () =>
+  new Map(
+    (db().prepare("select id, name from users").all() as { id: string; name: string }[]).map((u) => [u.id, u.name])
+  )
+
+const toPlace = (r: Row, people = names()): Place => ({
   id: String(r.id),
   tripId: String(r.trip_id),
   day: r.day == null ? null : String(r.day),
@@ -59,7 +67,21 @@ const toPlace = (r: Row): Place => ({
   applePlaceId: String(r.apple_place_id),
   photos: JSON.parse(String(r.photos)) as string[],
   pages: JSON.parse(String(r.pages)) as Place["pages"],
+  attendees: (JSON.parse(String(r.attendees)) as string[]).map((id) => ({ id, name: people.get(id) ?? id })),
 })
+
+/** Who goes to a place, as user ids that have signed in here; an empty list means everyone. */
+function attendees(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > 50)
+    throw new InputError(`${field} must be a list of at most 50 user ids`)
+  const known = names()
+  for (const v of value) {
+    if (typeof v !== "string" || !known.has(v))
+      throw new InputError(`${field} holds "${v}", not a user id; list_people shows them`)
+  }
+  return JSON.stringify([...new Set(value as string[])])
+}
 
 /** Up to 6 https picture addresses, stored as JSON. */
 function photos(value: unknown, field: string): string | undefined {
@@ -144,23 +166,69 @@ function clock(value: unknown, field: string): string | null | undefined {
 
 const newId = () => randomBytes(6).toString("base64url")
 
-export function listTrips(): Trip[] {
+/** The trips this viewer may see, newest first. */
+export function listTrips(who: Viewer): Trip[] {
+  const rows = who.owner
+    ? db().prepare("select * from trips order by start_date desc").all()
+    : db()
+        .prepare(
+          "select trips.* from trips join trip_members on trip_members.trip_id = trips.id where trip_members.user_id = ? order by start_date desc"
+        )
+        .all(who.id)
+  return rows.map(toTrip)
+}
+
+// Plain objects: rows from node:sqlite have no prototype, which pages cannot pass to the browser.
+const toPerson = (r: Row): Person => ({ id: String(r.id), name: String(r.name) })
+
+/** Everyone who has signed in here, the owner first. */
+export function listPeople(): Person[] {
   return db()
-    .prepare("select * from trips order by start_date desc")
+    .prepare("select id, name from users order by id != 'owner', seen_at")
     .all()
-    .map(toTrip)
+    .map(toPerson)
+}
+
+/** Sets who besides the owner may see a trip: user ids from list_people. */
+export function setMembers(tripId: unknown, people: unknown): Person[] {
+  const trip = requireTrip(tripId)
+  const ids = JSON.parse(attendees(people, "people") ?? "[]") as string[]
+  const d = db()
+  d.exec("begin")
+  try {
+    d.prepare("delete from trip_members where trip_id = ?").run(trip.id)
+    for (const id of ids)
+      if (id !== "owner") d.prepare("insert into trip_members (trip_id, user_id) values (?, ?)").run(trip.id, id)
+    d.exec("commit")
+  } catch (error) {
+    d.exec("rollback")
+    throw error
+  }
+  changed(trip.id)
+  return members(trip.id)
+}
+
+/** The trip's people: the owner, then its members. */
+function members(tripId: string): Person[] {
+  return db()
+    .prepare(
+      "select id, name from users where id = 'owner' or id in (select user_id from trip_members where trip_id = ?) order by id != 'owner', seen_at"
+    )
+    .all(tripId)
+    .map(toPerson)
 }
 
 export function getTrip(id: string): TripWithPlaces | null {
   const row = db().prepare("select * from trips where id = ?").get(id)
   if (!row) return null
+  const people = names()
   const places = db()
     .prepare(
       "select * from places where trip_id = ? order by day is null, day, position, created_at"
     )
     .all(id)
-    .map(toPlace)
-  return { ...toTrip(row), places }
+    .map((r) => toPlace(r, people))
+  return { ...toTrip(row), members: members(id), places }
 }
 
 function requireTrip(id: unknown): Trip {
@@ -225,7 +293,7 @@ export function saveTrip(input: Row): Trip {
         now,
         id
       )
-      // Places on days the trip no longer has go back to the candidates, so none disappear.
+      // Places on days the trip no longer has go back to the saved places, so none disappear.
       d.prepare(
         "update places set day = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
       ).run(now, id, next.startDate, next.endDate)
@@ -256,6 +324,7 @@ function renameTrip(id: string, newId: string): Trip {
       "insert into trips (id, title, country, start_date, end_date, note, created_at, updated_at) select ?, title, country, start_date, end_date, note, created_at, ? from trips where id = ?"
     ).run(newId, Date.now(), id)
     d.prepare("update places set trip_id = ? where trip_id = ?").run(newId, id)
+    d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("delete from trips where id = ?").run(id)
     d.exec("commit")
   } catch (error) {
@@ -323,7 +392,7 @@ export function addPlaces(tripId: unknown, items: unknown): Place[] {
           : (last.p ?? -1) + 1
       const id = newId()
       d.prepare(
-        "insert into places (id, trip_id, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, until, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "insert into places (id, trip_id, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, until, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).run(
         id,
         trip.id,
@@ -342,6 +411,7 @@ export function addPlaces(tripId: unknown, items: unknown): Place[] {
         text(item.apple_place_id, `${at}.apple_place_id`, 300) ?? "",
         photos(item.photos, `${at}.photos`) ?? "[]",
         pages(item.pages, `${at}.pages`) ?? "[]",
+        attendees(item.attendees, `${at}.attendees`) ?? "[]",
         until,
         now,
         now
@@ -367,7 +437,7 @@ function requirePlace(id: unknown): Place {
   return toPlace(row)
 }
 
-/** Changes the fields given. day=null moves the place back to the candidates. */
+/** Changes the fields given. day=null moves the place back to the saved places. */
 export function updatePlace(input: Row): Place {
   const place = requirePlace(input.id)
   const trip = requireTrip(place.tripId)
@@ -402,10 +472,11 @@ export function updatePlace(input: Row): Place {
       text(input.apple_place_id, "apple_place_id", 300) ?? place.applePlaceId,
     photos: photos(input.photos, "photos") ?? JSON.stringify(place.photos),
     pages: pages(input.pages, "pages") ?? JSON.stringify(place.pages),
+    attendees: attendees(input.attendees, "attendees") ?? JSON.stringify(place.attendees.map((p) => p.id)),
   }
   db()
     .prepare(
-      "update places set day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, until = ?, updated_at = ? where id = ?"
+      "update places set day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, attendees = ?, until = ?, updated_at = ? where id = ?"
     )
     .run(
       next.day,
@@ -423,6 +494,7 @@ export function updatePlace(input: Row): Place {
       next.applePlaceId,
       next.photos,
       next.pages,
+      next.attendees,
       next.until,
       Date.now(),
       place.id

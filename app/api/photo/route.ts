@@ -1,9 +1,9 @@
-import { canRead } from "@/lib/server/auth"
+import { viewer } from "@/lib/server/auth"
 import { photo, type Width, WIDTHS } from "@/lib/server/photos"
 
 /** A place's photo, resized: /api/photo?u=<address>&w=24 or 800. */
 export async function GET(req: Request) {
-  if (!(await canRead(req)))
+  if (!(await viewer(req)))
     return new Response(null, { status: 401 })
   const params = new URL(req.url).searchParams
   const url = params.get("u") ?? ""

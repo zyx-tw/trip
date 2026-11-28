@@ -48,6 +48,17 @@ const STEPS = [
   `alter table places add column photos text not null default '[]';`,
   `alter table places add column pages text not null default '[]';`,
   `alter table places add column until text;`,
+  // People: everyone who signed in through auth.zyx.tw, by its user id ("owner" for the owner).
+  // Sessions from before were all the owner's. A trip shows to the owner and to its members.
+  `create table users (id text primary key, name text not null, seen_at integer not null);
+   insert into users (id, name, seen_at) values ('owner', 'owner', 0);
+   alter table sessions add column user_id text not null default 'owner';
+   create table trip_members (
+     trip_id text not null references trips(id) on delete cascade,
+     user_id text not null references users(id),
+     primary key (trip_id, user_id)
+   );
+   alter table places add column attendees text not null default '[]';`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

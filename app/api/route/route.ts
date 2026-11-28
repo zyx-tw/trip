@@ -1,5 +1,5 @@
 import { country } from "@/lib/countries"
-import { canRead } from "@/lib/server/auth"
+import { viewer } from "@/lib/server/auth"
 import { point, when } from "@/lib/server/params"
 import { Busy, routeBetween } from "@/lib/server/routing"
 
@@ -9,7 +9,7 @@ import { Busy, routeBetween } from "@/lib/server/routing"
  * Without day and time it leaves now, in the country's time zone.
  */
 export async function GET(req: Request) {
-  if (!(await canRead(req))) return new Response(null, { status: 401 })
+  if (!(await viewer(req))) return new Response(null, { status: 401 })
   const q = new URL(req.url).searchParams
   const from = point(q.get("from"))
   const to = point(q.get("to"))

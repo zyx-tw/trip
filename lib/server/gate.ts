@@ -15,7 +15,7 @@ import { type JWK, importJWK, jwtVerify } from "jose"
 export type GateConfig = {
   /** https://auth.zyx.tw */
   authOrigin: string
-  /** The service's id in auth's APPS, for example "ssh". */
+  /** The service's id in auth's APPS, for example "term". */
   app: string
   /** The service's own origin; tokens must name it as audience. */
   origin: string
@@ -32,7 +32,8 @@ export type GateConfig = {
   spend?: (jti: string, expiresAt: number) => boolean
 }
 
-export type Grant = { sid: string; authTime: number; expiresAt: number }
+/** user is the token's subject and name: "owner" for the owner, a random id for anyone else. */
+export type Grant = { sid: string; authTime: number; expiresAt: number; user: { id: string; name: string } }
 
 export class GateError extends Error {
   readonly status: number
@@ -121,16 +122,17 @@ export function createGate(config: GateConfig, fetcher: typeof fetch = fetch) {
         algorithms: ["EdDSA"],
         maxTokenAge: "60s",
         clockTolerance: 5,
-        requiredClaims: ["jti", "exp", "iat", "sid", "nonce", "auth_time", "sexp"],
+        requiredClaims: ["jti", "exp", "iat", "sub", "sid", "nonce", "auth_time", "sexp"],
       }))
     } catch {
       throw new GateError(403, "signature")
     }
     if (payload.nonce !== state) throw new GateError(403, "state")
     if (!spend(String(payload.jti), (payload.exp as number) * 1000 + 10_000)) throw new GateError(403, "replay")
-    const { sid, auth_time, sexp } = payload as { sid: unknown; auth_time: unknown; sexp: unknown }
-    if (typeof sid !== "string" || typeof auth_time !== "number" || typeof sexp !== "number") throw new GateError(403, "claims")
-    return { sid, authTime: auth_time * 1000, expiresAt: sexp * 1000 }
+    const { sid, auth_time, sexp, sub, name } = payload as { sid: unknown; auth_time: unknown; sexp: unknown; sub: unknown; name: unknown }
+    if (typeof sid !== "string" || typeof auth_time !== "number" || typeof sexp !== "number" || typeof sub !== "string") throw new GateError(403, "claims")
+    // Tokens from before users existed carry no name; their subject is the owner.
+    return { sid, authTime: auth_time * 1000, expiresAt: sexp * 1000, user: { id: sub, name: typeof name === "string" ? name : sub } }
   }
 
   /**

@@ -1,5 +1,5 @@
 import { country } from "@/lib/countries"
-import { canRead } from "@/lib/server/auth"
+import { viewer } from "@/lib/server/auth"
 import { point, when } from "@/lib/server/params"
 import { Busy, departuresFrom } from "@/lib/server/routing"
 
@@ -10,7 +10,7 @@ import { Busy, departuresFrom } from "@/lib/server/routing"
  * Without day and time it starts now; a later time pages further down the board.
  */
 export async function GET(req: Request) {
-  if (!(await canRead(req))) return new Response(null, { status: 401 })
+  if (!(await viewer(req))) return new Response(null, { status: 401 })
   const q = new URL(req.url).searchParams
   const at = point(q.get("at"))
   const name = (q.get("name") ?? "").trim()

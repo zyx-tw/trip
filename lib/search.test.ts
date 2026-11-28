@@ -22,6 +22,7 @@ const place: Place = {
   applePlaceId: "",
   photos: [],
   pages: [],
+  attendees: [],
 }
 
 test("finds by name, kana, category and address", () => {
