@@ -490,16 +490,24 @@ const DEPARTURES = 40
  * The next departures from the station named `name` at `p`. Platforms of other
  * stations nearby are left out by name, unless no platform carries the name.
  */
-export async function departuresFrom(p: { lat: number; lng: number }, name: string, timeZone: string): Promise<Departure[]> {
+export async function departuresFrom(
+  p: { lat: number; lng: number },
+  name: string,
+  timeZone: string,
+  from?: { day: string; time: string }
+): Promise<Departure[]> {
   p = { lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) }
-  const minute = Math.floor(Date.now() / 60_000)
-  const rows = await cached(`departures:${at(p)};${name};${minute}`, DEPARTURES_TTL, () => {
+  const now = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }).format(new Date())
+  const start = from ?? { day: now.slice(0, 10), time: now.slice(11, 16) }
+  const time = `${start.day}T${start.time}:00${offset(start.day, timeZone)}`
+  const rows = await cached(`departures:${at(p)};${name};${time}`, DEPARTURES_TTL, () => {
     if ((waiting.get("transitous") ?? 0) >= ROUTE_QUEUE_MAX) throw new Busy("transitous is busy")
     return paced("transitous", async () => {
       const url = new URL("https://api.transitous.org/api/v5/stoptimes")
       url.searchParams.set("center", `${p.lat},${p.lng}`)
       url.searchParams.set("radius", String(STATION_RADIUS_M))
       url.searchParams.set("n", String(DEPARTURES * 2))
+      url.searchParams.set("time", time)
       const body = (await getJson(url.href)) as { stopTimes?: StopTime[] }
       return body.stopTimes ?? []
     })

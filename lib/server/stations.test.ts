@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { when } from "./params"
 import { decodePolyline } from "./routing"
 import { parseBbox } from "./stations"
 
@@ -23,5 +24,17 @@ describe("decodePolyline", () => {
       [-120.95, 40.7],
       [-126.453, 43.252],
     ])
+  })
+})
+
+describe("when", () => {
+  test("takes a real day and time, else now", () => {
+    const q = new URLSearchParams({ day: "2026-12-01", time: "09:05" })
+    expect(when(q, "Asia/Tokyo")).toEqual({ day: "2026-12-01", time: "09:05" })
+    expect(when(new URLSearchParams(), "Asia/Tokyo")?.time).toMatch(/^\d\d:\d\d$/)
+  })
+  test("refuses a day or time that does not exist", () => {
+    expect(when(new URLSearchParams({ day: "2026-02-30" }), "Asia/Tokyo")).toBeNull()
+    expect(when(new URLSearchParams({ time: "24:00" }), "Asia/Tokyo")).toBeNull()
   })
 })
