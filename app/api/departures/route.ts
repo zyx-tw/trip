@@ -1,23 +1,26 @@
 import { country } from "@/lib/countries"
 import { canRead } from "@/lib/server/auth"
+import { point, when } from "@/lib/server/params"
 import { Busy, departuresFrom } from "@/lib/server/routing"
 
 /**
  * The next departures from a station, with each line's status:
- * /api/departures?at=lat,lng&name=<station>[&country=jp]. The name is the station's
+ * /api/departures?at=lat,lng&name=<station>[&country=jp][&day=YYYY-MM-DD&time=HH:MM]. The name is the station's
  * name from /api/stations; it keeps out the platforms of other stations nearby.
+ * Without day and time it starts now; a later time pages further down the board.
  */
 export async function GET(req: Request) {
   if (!(await canRead(req))) return new Response(null, { status: 401 })
   const q = new URL(req.url).searchParams
-  const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(q.get("at") ?? "")
-  const at = m && { lat: Number(m[1]), lng: Number(m[2]) }
+  const at = point(q.get("at"))
   const name = (q.get("name") ?? "").trim()
-  if (!at || Math.abs(at.lat) > 90 || Math.abs(at.lng) > 180 || !name || name.length > 60)
+  if (!at || !name || name.length > 60)
     return Response.json({ error: "at must be lat,lng and name the station's name" }, { status: 400 })
   const timeZone = country(q.get("country") ?? "jp").timeZone
+  const from = when(q, timeZone)
+  if (!from) return Response.json({ error: "day must be YYYY-MM-DD and time HH:MM" }, { status: 400 })
   try {
-    const departures = await departuresFrom(at, name, timeZone)
+    const departures = await departuresFrom(at, name, timeZone, from)
     return Response.json({ departures }, { headers: { "cache-control": "no-store" } })
   } catch (error) {
     if (error instanceof Busy) return Response.json({ error: "busy; try again in a few seconds" }, { status: 503 })

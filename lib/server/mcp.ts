@@ -1,5 +1,6 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
+import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
 import { InputError, addPlaces, deletePlaces, deleteTrip, getTrip, listTrips, saveTrip, updatePlace } from "./trips"
@@ -70,8 +71,14 @@ async function stationDepartures(a: Args) {
   if (typeof lat !== "number" || typeof lng !== "number" || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180))
     throw new InputError("lat must be within ±90 and lng within ±180")
   if (typeof name !== "string" || !name.trim()) throw new InputError("name is the station's name")
+  const q = new URLSearchParams()
+  if (typeof a.date === "string") q.set("day", a.date)
+  if (typeof a.time === "string") q.set("time", a.time)
+  const timeZone = country("jp").timeZone
+  const from = when(q, timeZone)
+  if (!from) throw new InputError("date must be YYYY-MM-DD and time HH:MM")
   try {
-    return { departures: await departuresFrom({ lat, lng }, name.trim(), country("jp").timeZone) }
+    return { departures: await departuresFrom({ lat, lng }, name.trim(), timeZone, from) }
   } catch (error) {
     throw new InputError(`the timetable service failed: ${(error as Error).message}. Try again in a minute.`)
   }
@@ -191,12 +198,14 @@ const tools: Tool[] = [
   {
     name: "station_departures",
     description:
-      "The next trains leaving a station, leaving now: time, line, where it goes, platform, and the line's status (遅延, 運転見合わせ) when it has one. Take the station's name and position from find_stations.",
+      "The next trains leaving a station, from now or from a date and time: time, line, where it goes, platform, and the line's status (遅延, 運転見合わせ) when it has one. Take the station's name and position from find_stations.",
     inputSchema: object(
       {
         name: str("The station's name as find_stations gives it, for example 東京."),
         lat: { type: "number", minimum: -90, maximum: 90 },
         lng: { type: "number", minimum: -180, maximum: 180 },
+        date: str("YYYY-MM-DD in local time. Default today."),
+        time: str("HH:MM in local time. Default now."),
       },
       ["name", "lat", "lng"],
     ),
