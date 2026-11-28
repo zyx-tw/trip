@@ -8,8 +8,9 @@ import { listTrips } from "@/lib/server/trips"
 import { formatRange } from "@/lib/dates"
 
 export default async function Page() {
-  if (!(await signedIn((await headers()).get("cookie")))) return <SignIn />
-  const trips = listTrips()
+  const who = await signedIn((await headers()).get("cookie"))
+  if (!who) return <SignIn />
+  const trips = listTrips(who)
   return (
     <TaskShell title="旅行">
       <ul className="flex flex-col">

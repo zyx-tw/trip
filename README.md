@@ -8,7 +8,8 @@ Trip maps at trip.zyx.tw: each trip has days, each day has places in order, and 
 - The official name in the country's language and a Traditional Chinese name
 - Google Maps and Apple Maps links for each place, and transit routes to it
 - Between the places of a day: the walk (time, distance, the path on the map) or, past 1.5 km, the train or bus to take
-- MCP at `/mcp` with a bearer token: `list_trips`, `get_trip`, `save_trip`, `delete_trip`, `add_places`, `update_place`, `delete_places`, `plan_route`, `find_stations`
+- MCP at `/mcp` with a bearer token: `list_trips`, `get_trip`, `save_trip`, `delete_trip`, `add_places`, `update_place`, `delete_places`, `plan_route`, `find_stations`, `station_departures`, `list_people`, `set_trip_members`
+- People: anyone with an auth.zyx.tw passkey may sign in. The owner sees every trip; others see the trips they are members of (`set_trip_members`), read only. A place can name who goes (`attendees`); empty means everyone.
 - An API for apps, with the MCP token or a read-only one (`TRIP_READ_TOKEN`): `/api/trips/<id>`, `/api/photo`, `/api/stations?bbox=` (stations and their numbered exits), `/api/route?from=&to=` (a walk, or the next 5 transit trips with the path of each part and each line's status) and `/api/departures?at=&name=` (the next trains from a station)
 - Sign-in through auth.zyx.tw
 

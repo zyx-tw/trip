@@ -3,7 +3,7 @@ import { CATEGORIES } from "../types"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
-import { InputError, addPlaces, deletePlaces, deleteTrip, getTrip, listTrips, saveTrip, updatePlace } from "./trips"
+import { InputError, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listTrips, saveTrip, setMembers, updatePlace } from "./trips"
 
 // MCP over streamable HTTP, without sessions or streams: each POST carries one
 // JSON-RPC message and gets one JSON answer.
@@ -23,7 +23,7 @@ const placeFields = {
   category: { type: "string", enum: [...CATEGORIES] },
   lat: { type: "number", minimum: -90, maximum: 90 },
   lng: { type: "number", minimum: -180, maximum: 180 },
-  day: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The day it is planned for, inside the trip's dates. null or absent: a candidate with no day yet." },
+  day: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The day it is planned for, inside the trip's dates. null or absent: saved with no day yet." },
   position: { type: "integer", description: "Order within its day, lower first. Default: last." },
   time: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$", description: "When to be there, HH:MM local time. The page plans transit to arrive by then. For a stay: the check-in time." },
   until: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "For a hotel or other stay: the check-out day; day is the check-in day. Each day in between starts at the stay and each night ends there, so the page plans the route from and back to it." },
@@ -37,6 +37,12 @@ const placeFields = {
     maxItems: 6,
     items: { type: "object", properties: { label: { type: "string", description: "Short: 官網, Instagram, X, 食べログ." }, url: { type: "string", description: "http or https." } }, required: ["label", "url"], additionalProperties: false },
     description: "Other pages about the place, shown as links after the map apps. Replaces the list.",
+  },
+  attendees: {
+    type: "array",
+    maxItems: 50,
+    items: { type: "string" },
+    description: "Who goes, as user ids from list_people, for example a flight only some take. Empty (the default) means everyone on the trip. Replaces the list.",
   },
   apple_place_id: str("The Apple Maps place id (the place-id in a maps.apple.com/place link, I...). The page links to its Apple business page only when this is set."),
 }
@@ -108,18 +114,18 @@ const tools: Tool[] = [
     description: "Every trip, newest first: id, title, country and dates.",
     inputSchema: object(),
     annotations: { readOnlyHint: true },
-    run: () => listTrips(),
+    run: () => listTrips({ id: "owner", owner: true }),
   },
   {
     name: "get_trip",
-    description: "One trip with all its places, ordered by day then position. Places without a day are candidates. Each place carries its map links.",
+    description: "One trip with all its places, ordered by day then position. Places without a day are saved. Each place carries its map links and its attendees (empty: everyone). members lists who may see the trip.",
     inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
     annotations: { readOnlyHint: true },
     run: (a) => withLinks(String(a.trip)),
   },
   {
     name: "save_trip",
-    description: `Create a trip, or change the fields given on an existing one. A new trip needs every field but note. Shortening the dates moves places on dropped days back to the candidates. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
+    description: `Create a trip, or change the fields given on an existing one. A new trip needs every field but note. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
     inputSchema: object(
       {
         id: str("Lower-case letters, digits and dashes; it becomes the page address, for example 2027-tokyo."),
@@ -134,6 +140,20 @@ const tools: Tool[] = [
     ),
     annotations: { idempotentHint: true },
     run: (a) => saveTrip(a),
+  },
+  {
+    name: "list_people",
+    description: "Everyone who has signed in to trip.zyx.tw through auth.zyx.tw: id and name. The owner's id is owner. Someone new appears after their first sign-in.",
+    inputSchema: object(),
+    annotations: { readOnlyHint: true },
+    run: () => listPeople(),
+  },
+  {
+    name: "set_trip_members",
+    description: "Set who besides the owner may see a trip, as user ids from list_people. Replaces the list; an empty list keeps the trip to the owner. Members only read.",
+    inputSchema: object({ trip: str("The trip id."), people: { type: "array", maxItems: 50, items: { type: "string" } } }, ["trip", "people"]),
+    annotations: { idempotentHint: true },
+    run: (a) => setMembers(a.trip, a.people),
   },
   {
     name: "delete_trip",
@@ -157,7 +177,7 @@ const tools: Tool[] = [
   },
   {
     name: "update_place",
-    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a candidate again.",
+    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place again.",
     inputSchema: object({ id: str("The place id from get_trip."), ...placeFields }, ["id"]),
     annotations: { idempotentHint: true },
     run: (a) => updatePlace(a),

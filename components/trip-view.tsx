@@ -14,7 +14,7 @@ import { FrameEdges } from "@/components/ui/frame"
 import { Input } from "@/components/ui/input"
 import { preloadPhotos } from "@/components/photo"
 import { CARD_PX, PlaceCarousel } from "@/components/place-carousel"
-import { PlaceDetail, PlaceLinks } from "@/components/place-detail"
+import { Attendees, PlaceDetail, PlaceLinks } from "@/components/place-detail"
 import { country } from "@/lib/countries"
 import { daysOf, formatDay, formatRange } from "@/lib/dates"
 import { matches } from "@/lib/search"
@@ -239,6 +239,7 @@ export function TripView({ initial }: { initial: TripWithPlaces }) {
                               .join(" ")}
                           </span>
                         )}
+                        <Attendees place={place} />
                         <span
                           className={cn(
                             "grid motion-safe:transition-[grid-template-rows] motion-safe:duration-300",
@@ -361,6 +362,7 @@ function PlaceCard({
             {[formatDay(place.day), place.time].filter(Boolean).join(" ")}
           </span>
         )}
+        <Attendees place={place} />
         {leg && (
           <span className="text-caption text-muted-foreground">
             {leg.mode === "walk" ? "走路" : "交通"} {leg.minutes} 分

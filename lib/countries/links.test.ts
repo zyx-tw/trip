@@ -23,6 +23,7 @@ const place: Place = {
   applePlaceId: "",
   photos: [],
   pages: [],
+  attendees: [],
 }
 
 test("a place without ids has no links", () => {

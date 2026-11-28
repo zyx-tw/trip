@@ -1,26 +1,37 @@
-import { signedIn } from "@/lib/server/auth"
+import { canSee, signedIn } from "@/lib/server/auth"
 import { subscribe } from "@/lib/server/events"
 
 // Server-sent events: "change" each time the trip is written, so the page refetches.
 export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/events">) {
-  if (!(await signedIn(req.headers.get("cookie")))) return new Response(null, { status: 401 })
+  const who = await signedIn(req.headers.get("cookie"))
+  if (!who) return new Response(null, { status: 401 })
   const { id } = await ctx.params
+  if (!canSee(who, id)) return new Response(null, { status: 404 })
   const encoder = new TextEncoder()
   let stop = () => {}
   const stream = new ReadableStream({
     start(controller) {
-      const send = (line: string) => controller.enqueue(encoder.encode(line))
+      let open = true
+      const send = (line: string) => open && controller.enqueue(encoder.encode(line))
+      const end = () => {
+        if (!open) return
+        open = false
+        stop()
+        controller.close()
+      }
       send(": open\n\n")
-      const off = subscribe((tripId) => tripId === id && send("event: change\ndata: {}\n\n"))
+      const off = subscribe((tripId) => {
+        if (tripId !== id) return
+        // Membership can end while the stream is open; then the stream ends too.
+        if (!canSee(who, id)) return end()
+        send("event: change\ndata: {}\n\n")
+      })
       const ping = setInterval(() => send(": ping\n\n"), 25_000)
       stop = () => {
         off()
         clearInterval(ping)
       }
-      req.signal.addEventListener("abort", () => {
-        stop()
-        controller.close()
-      })
+      req.signal.addEventListener("abort", end)
     },
     cancel() {
       stop()

@@ -55,6 +55,20 @@ export function PlaceDetail({
   )
 }
 
+/** Who goes to a place, by name; nothing when everyone does. */
+export function Attendees({ place }: { place: Place }) {
+  if (place.attendees.length === 0) return null
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {place.attendees.map((p) => (
+        <span key={p.id} className="rounded-full bg-muted px-2 text-caption text-muted-foreground">
+          {p.name}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export function PlaceLinks({ links }: { links: Link[] }) {
   return (
     <span className="mt-1 flex flex-wrap gap-x-4 text-caption">

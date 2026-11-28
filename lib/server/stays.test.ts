@@ -27,6 +27,7 @@ const place = (
   applePlaceId: "",
   photos: [],
   pages: [],
+  attendees: [],
 })
 
 const trip: TripWithPlaces = {
@@ -36,6 +37,7 @@ const trip: TripWithPlaces = {
   startDate: "2027-01-04",
   endDate: "2027-01-11",
   note: "",
+  members: [],
   places: [
     place("hotelA", "2027-01-06", "2027-01-08"),
     place("ski", "2027-01-07"),
