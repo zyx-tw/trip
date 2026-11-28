@@ -71,7 +71,7 @@ export function PlaceLinks({ links }: { links: Link[] }) {
   )
 }
 
-/** A note's lines; a line starting with a short label and a full-width colon (營業：…) splits into the two. */
+/** A note's lines; a line starting with a short label and a full-width colon (U+FF1A) splits into the two. */
 export function noteLines(note: string): { label?: string; text: string }[] {
   return note
     .split("\n")
