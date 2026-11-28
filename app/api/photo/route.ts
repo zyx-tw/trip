@@ -18,8 +18,10 @@ export async function GET(req: Request) {
     return new Response(new Uint8Array(body), {
       headers: {
         "content-type": "image/webp",
-        // Short, so a browser shared by two people asks again after a change of account or trip.
-        "cache-control": "private, max-age=3600",
+        // The browser asks each time, so the membership check runs for whoever is signed in now;
+        // the resized picture itself stays cached on the server.
+        "cache-control": "private, no-cache",
+        vary: "cookie, authorization",
       },
     })
   } catch {
