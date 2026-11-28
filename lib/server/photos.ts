@@ -23,6 +23,17 @@ const g = globalThis as unknown as {
 }
 const loading = (g.tripPhotos ??= new Map())
 
+/** True when a place on a trip this person may see lists the address as a photo. */
+export function visibleTo(url: string, who: { id: string; owner: boolean }) {
+  if (who.owner) return listed(url)
+  const rows = db()
+    .prepare(
+      "select photos from places where instr(photos, ?) > 0 and trip_id in (select trip_id from trip_members where user_id = ?)"
+    )
+    .all(JSON.stringify(url).slice(1, -1), who.id) as { photos: string }[]
+  return rows.some((r) => (JSON.parse(r.photos) as string[]).includes(url))
+}
+
 /** True when some place lists this address as a photo, so the route fetches nothing else. */
 function listed(url: string) {
   const rows = db()

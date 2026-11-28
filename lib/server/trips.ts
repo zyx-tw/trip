@@ -192,6 +192,8 @@ export function listPeople(): Person[] {
 /** Sets who besides the owner may see a trip: user ids from list_people. */
 export function setMembers(tripId: unknown, people: unknown): Person[] {
   const trip = requireTrip(tripId)
+  // Missing is a mistake; an empty list is how to clear the members.
+  if (people === undefined) throw new InputError("people is required; [] keeps the trip to the owner")
   const ids = JSON.parse(attendees(people, "people") ?? "[]") as string[]
   const d = db()
   d.exec("begin")

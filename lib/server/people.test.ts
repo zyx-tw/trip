@@ -8,6 +8,7 @@ process.env.TRIP_DATA = mkdtempSync(join(tmpdir(), "trip-people-"))
 const { db } = await import("./db")
 const { canSee } = await import("./auth")
 const trips = await import("./trips")
+const { visibleTo } = await import("./photos")
 
 const owner = { id: "owner", owner: true }
 const mika = { id: "u-mika", owner: false }
@@ -52,6 +53,22 @@ test("a place names who goes; unknown ids are refused", () => {
   // A change to another field keeps the list.
   trips.updatePlace({ id: flight.id, attendees: ["u-mika"] })
   expect(trips.updatePlace({ id: flight.id, note: "x" }).attendees.map((p) => p.id)).toEqual(["u-mika"])
+})
+
+test("a photo shows only to people who may see a trip that lists it", () => {
+  const url = "https://example.com/osaka.jpg"
+  trips.addPlaces("osaka", [{ name: "大阪城", lat: 34.68, lng: 135.52, photos: [url] }])
+  expect(visibleTo(url, owner)).toBe(true)
+  expect(visibleTo(url, mika)).toBe(false)
+  trips.setMembers("osaka", ["u-mika"])
+  expect(visibleTo(url, mika)).toBe(true)
+  trips.setMembers("osaka", [])
+  expect(visibleTo(url, mika)).toBe(false)
+})
+
+test("set_trip_members needs the list; an empty one clears it", () => {
+  expect(() => trips.setMembers("tokyo", undefined)).toThrow(trips.InputError)
+  expect(canSee(mika, "tokyo")).toBe(true)
 })
 
 test("renaming a trip keeps its members", () => {

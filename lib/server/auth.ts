@@ -39,12 +39,12 @@ export async function signedIn(cookieHeader: string | null): Promise<Viewer | nu
   const token = readCookie(cookieHeader, SESSION_COOKIE)
   if (!token || token.length > 128) return null
   const hash = sha256(token).toString("hex")
-  const row = db().prepare("select sid, user_id, expires_at from sessions where token_hash = ?").get(hash) as
+  const row = db().prepare("select sid, user_id, expires_at from logins where token_hash = ?").get(hash) as
     | { sid: string; user_id: string; expires_at: number }
     | undefined
   if (!row || row.expires_at <= Date.now()) return null
   if (await gate().live(row.sid)) return { id: row.user_id, owner: row.user_id === OWNER }
-  db().prepare("delete from sessions where token_hash = ?").run(hash)
+  db().prepare("delete from logins where token_hash = ?").run(hash)
   return null
 }
 
@@ -64,10 +64,10 @@ export async function finishSignIn(req: Request): Promise<Response> {
   // 7 days from the passkey, not from this callback.
   const expires = Math.min(now + SESSION_MS, grant.authTime + SESSION_MS, grant.expiresAt)
   const token = randomBytes(32).toString("base64url")
-  db().prepare("delete from sessions where expires_at < ?").run(now)
+  db().prepare("delete from logins where expires_at < ?").run(now)
   // The name follows auth.zyx.tw; it changes there and arrives here at the next sign-in.
   db().prepare("insert into users (id, name, seen_at) values (?, ?, ?) on conflict (id) do update set name = excluded.name, seen_at = excluded.seen_at").run(grant.user.id, grant.user.name, now)
-  db().prepare("insert into sessions (token_hash, sid, user_id, created_at, expires_at) values (?, ?, ?, ?, ?)").run(sha256(token).toString("hex"), grant.sid, grant.user.id, now, expires)
+  db().prepare("insert into logins (token_hash, sid, user_id, created_at, expires_at) values (?, ?, ?, ?, ?)").run(sha256(token).toString("hex"), grant.sid, grant.user.id, now, expires)
   const headers = new Headers({ location: "/", "cache-control": "no-store" })
   headers.append("set-cookie", cookie(token, Math.floor((expires - now) / 1000)))
   headers.append("set-cookie", gate().clearState)
@@ -76,7 +76,7 @@ export async function finishSignIn(req: Request): Promise<Response> {
 
 export function signOut(cookieHeader: string | null): Response {
   const token = readCookie(cookieHeader, SESSION_COOKIE)
-  if (token) db().prepare("delete from sessions where token_hash = ?").run(sha256(token).toString("hex"))
+  if (token) db().prepare("delete from logins where token_hash = ?").run(sha256(token).toString("hex"))
   return new Response(null, { status: 303, headers: { location: "/", "set-cookie": cookie("", 0), "cache-control": "no-store" } })
 }
 

@@ -11,18 +11,27 @@ export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/event
   let stop = () => {}
   const stream = new ReadableStream({
     start(controller) {
-      const send = (line: string) => controller.enqueue(encoder.encode(line))
+      let open = true
+      const send = (line: string) => open && controller.enqueue(encoder.encode(line))
+      const end = () => {
+        if (!open) return
+        open = false
+        stop()
+        controller.close()
+      }
       send(": open\n\n")
-      const off = subscribe((tripId) => tripId === id && send("event: change\ndata: {}\n\n"))
+      const off = subscribe((tripId) => {
+        if (tripId !== id) return
+        // Membership can end while the stream is open; then the stream ends too.
+        if (!canSee(who, id)) return end()
+        send("event: change\ndata: {}\n\n")
+      })
       const ping = setInterval(() => send(": ping\n\n"), 25_000)
       stop = () => {
         off()
         clearInterval(ping)
       }
-      req.signal.addEventListener("abort", () => {
-        stop()
-        controller.close()
-      })
+      req.signal.addEventListener("abort", end)
     },
     cancel() {
       stop()

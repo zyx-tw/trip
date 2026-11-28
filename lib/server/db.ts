@@ -52,7 +52,18 @@ const STEPS = [
   // Sessions from before were all the owner's. A trip shows to the owner and to its members.
   `create table users (id text primary key, name text not null, seen_at integer not null);
    insert into users (id, name, seen_at) values ('owner', 'owner', 0);
-   alter table sessions add column user_id text not null default 'owner';
+   -- Sessions move to a new table: the release before this one reads "sessions" and would take
+   -- anyone's session as the owner's. After a rollback that table is gone, so nobody gets in.
+   create table logins (
+     token_hash text primary key,
+     sid text not null,
+     user_id text not null references users(id),
+     created_at integer not null,
+     expires_at integer not null
+   );
+   insert into logins (token_hash, sid, user_id, created_at, expires_at)
+     select token_hash, sid, 'owner', created_at, expires_at from sessions;
+   drop table sessions;
    create table trip_members (
      trip_id text not null references trips(id) on delete cascade,
      user_id text not null references users(id),
