@@ -33,8 +33,13 @@ export function PlaceDetail({
         </span>
       )}
       {place.note && (
-        <span className="mt-3 text-caption whitespace-pre-line">
-          {place.note}
+        <span className="mt-3 flex flex-col gap-2 text-caption">
+          {noteLines(place.note).map((line, i) => (
+            <span key={i} className="flex flex-col">
+              {line.label && <span className="font-semibold text-muted-foreground">{line.label}</span>}
+              {line.text}
+            </span>
+          ))}
         </span>
       )}
       {place.address && (
@@ -64,4 +69,17 @@ export function PlaceLinks({ links }: { links: Link[] }) {
       ))}
     </span>
   )
+}
+
+/** A note's lines; a line starting with a short label and a full-width colon (營業：…) splits into the two. */
+export function noteLines(note: string): { label?: string; text: string }[] {
+  return note
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const colon = line.indexOf("：")
+      const text = line.slice(colon + 1).trim()
+      return colon > 0 && colon <= 5 && text ? { label: line.slice(0, colon), text } : { text: line }
+    })
 }
