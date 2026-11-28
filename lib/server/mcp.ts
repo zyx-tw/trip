@@ -23,7 +23,7 @@ const placeFields = {
   category: { type: "string", enum: [...CATEGORIES] },
   lat: { type: "number", minimum: -90, maximum: 90 },
   lng: { type: "number", minimum: -180, maximum: 180 },
-  day: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The day it is planned for, inside the trip's dates. null or absent: saved (收藏) with no day yet." },
+  day: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The day it is planned for, inside the trip's dates. null or absent: saved with no day yet." },
   position: { type: "integer", description: "Order within its day, lower first. Default: last." },
   time: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$", description: "When to be there, HH:MM local time. The page plans transit to arrive by then. For a stay: the check-in time." },
   until: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "For a hotel or other stay: the check-out day; day is the check-in day. Each day in between starts at the stay and each night ends there, so the page plans the route from and back to it." },
@@ -118,7 +118,7 @@ const tools: Tool[] = [
   },
   {
     name: "get_trip",
-    description: "One trip with all its places, ordered by day then position. Places without a day are saved (收藏). Each place carries its map links and its attendees (empty: everyone). members lists who may see the trip.",
+    description: "One trip with all its places, ordered by day then position. Places without a day are saved. Each place carries its map links and its attendees (empty: everyone). members lists who may see the trip.",
     inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
     annotations: { readOnlyHint: true },
     run: (a) => withLinks(String(a.trip)),
@@ -177,7 +177,7 @@ const tools: Tool[] = [
   },
   {
     name: "update_place",
-    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place (收藏) again.",
+    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place again.",
     inputSchema: object({ id: str("The place id from get_trip."), ...placeFields }, ["id"]),
     annotations: { idempotentHint: true },
     run: (a) => updatePlace(a),
