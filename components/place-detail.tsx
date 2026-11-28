@@ -1,6 +1,7 @@
 "use client"
 
 import { Photo } from "@/components/photo"
+import { parseNote, type Span } from "@/lib/note"
 import type { Place } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -33,8 +34,15 @@ export function PlaceDetail({
         </span>
       )}
       {place.note && (
-        <span className="mt-3 text-caption whitespace-pre-line">
-          {place.note}
+        <span className="mt-3 flex flex-col gap-1.5 text-caption">
+          {parseNote(place.note).map((block, i) => (
+            <span key={i} className={cn("block", block.bullet && "relative pl-4")}>
+              {block.bullet && <span className="absolute left-1 text-muted-foreground">•</span>}
+              {block.spans.map((span, j) => (
+                <NoteSpan key={j} span={span} />
+              ))}
+            </span>
+          ))}
         </span>
       )}
       {place.address && (
@@ -64,4 +72,23 @@ export function PlaceLinks({ links }: { links: Link[] }) {
       ))}
     </span>
   )
+}
+
+
+function NoteSpan({ span }: { span: Span }) {
+  if (span.href)
+    return (
+      <a
+        href={span.href}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="underline underline-offset-2"
+      >
+        {span.text}
+      </a>
+    )
+  if (span.bold) return <strong className="font-semibold">{span.text}</strong>
+  if (span.figure) return <span className="font-medium tabular-nums">{span.text}</span>
+  return span.text
 }

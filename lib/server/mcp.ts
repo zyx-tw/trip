@@ -28,7 +28,7 @@ const placeFields = {
   time: { type: ["string", "null"], pattern: "^\\d{2}:\\d{2}$", description: "When to be there, HH:MM local time. The page plans transit to arrive by then. For a stay: the check-in time." },
   until: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "For a hotel or other stay: the check-out day; day is the check-in day. Each day in between starts at the stay and each night ends there, so the page plans the route from and back to it." },
   address: str("The address in the country's language."),
-  note: str("Why go, what to order, opening hours, in Traditional Chinese."),
+  note: str("Why go, what to order, opening hours, in Traditional Chinese, in a plain written register. A small part of Markdown: one paragraph or one \"- \" bullet per line, **bold** for a short label (- **營業**：10:00 到 18:00), and [text](https://...) links. Write dates as M/D and times as H:MM; the app picks them out. Nothing else (no headings, images or HTML)."),
   url: str("The official site or social account."),
   google_place_id: str("The Google Maps place id (ChIJ...) of the business. The page links to its Google business page only when this is set."),
   photos: { type: "array", maxItems: 6, items: { type: "string" }, description: "Up to 6 https addresses of pictures of this exact place, shown full width when it is selected. Replaces the list." },
