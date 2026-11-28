@@ -39,7 +39,7 @@ export const CATEGORY_EMOJI: Record<Category, string> = {
 export type Place = {
   id: string
   tripId: string
-  /** The day it is planned for, YYYY-MM-DD, or null while it is only saved (收藏). */
+  /** The day it is planned for, YYYY-MM-DD, or null while it is only saved. */
   day: string | null
   position: number
   /** When to be there, HH:MM in the trip's time zone, or null. Transit to it arrives by then. */
