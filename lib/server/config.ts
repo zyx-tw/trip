@@ -21,6 +21,10 @@ export type Config = {
    * NODE_ENV is production, so a stray env var cannot open the real site.
    */
   openDev: boolean
+  /** A Google Places API key; find_place asks Google when set. */
+  googlePlacesKey: string | null
+  /** An Apple Maps Server API key; find_place asks Apple Maps when set. */
+  appleMaps: { teamId: string; keyId: string; key: string } | null
 }
 
 let cached: Config | undefined
@@ -34,6 +38,9 @@ export function config(env: Record<string, string | undefined> = process.env): C
   if (readToken && readToken === token) throw new Error("TRIP_READ_TOKEN must differ from TRIP_TOKEN")
   const openDev = env.TRIP_OPEN_DEV === "1"
   if (openDev && env.NODE_ENV === "production") throw new Error("TRIP_OPEN_DEV is for development only")
+  const apple = [env.TRIP_APPLE_TEAM_ID, env.TRIP_APPLE_MAPS_KEY_ID, env.TRIP_APPLE_MAPS_KEY].map((v) => v?.trim() || "")
+  if (apple.some(Boolean) && !apple.every(Boolean))
+    throw new Error("Apple Maps needs TRIP_APPLE_TEAM_ID, TRIP_APPLE_MAPS_KEY_ID and TRIP_APPLE_MAPS_KEY together")
   cached = {
     data: resolve(env.TRIP_DATA ?? "./data"),
     origin: (env.TRIP_ORIGIN ?? "http://localhost:3530").replace(/\/$/, ""),
@@ -42,6 +49,8 @@ export function config(env: Record<string, string | undefined> = process.env): C
     token,
     readToken,
     openDev,
+    googlePlacesKey: env.TRIP_GOOGLE_PLACES_KEY?.trim() || null,
+    appleMaps: apple.every(Boolean) ? { teamId: apple[0], keyId: apple[1], key: apple[2] } : null,
   }
   return cached
 }

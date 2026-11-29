@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { decode, findPlace, isAddress, parsePost, readPost } from "./lookup"
+import { decode, findPlace, isAddress, merge, parsePost, readPost, threadOf } from "./lookup"
 
 const page = `<html><head>
 <meta property="og:title" content="TRAVELER Luxe (&#064;traveler) on Instagram: &quot;caption&quot;" />
@@ -52,7 +52,30 @@ test("a Japanese street address goes to the address register", async () => {
     asked.push(new URL(url).hostname)
     return Response.json([{ geometry: { coordinates: [139.756622, 35.695709] }, properties: { title: "東京都千代田区神田神保町二丁目５番" } }])
   }) as unknown as typeof fetch
-  const { places } = await findPlace("東京都千代田区神田神保町2-5-1", "jp", get)
+  const { places } = await findPlace("東京都千代田区神田神保町2-5-1", "jp", undefined, get)
   expect(asked).toEqual(["msearch.gsi.go.jp"])
-  expect(places[0]).toMatchObject({ lat: 35.695709, lng: 139.756622, source: "gsi" })
+  expect(places[0]).toMatchObject({ lat: 35.695709, lng: 139.756622, sources: ["gsi"] })
+})
+
+test("an Apple result near a Google one is the same business", () => {
+  const g = { name: "人形町今半 人形町本店", address: "", lat: 35.6857703, lng: 139.7836715, google_place_id: "ChIJ1", sources: ["google" as const] }
+  const near = { name: "今半 人形町本店", address: "", lat: 35.6857554, lng: 139.783634, apple_place_id: "I1", sources: ["apple" as const] }
+  const far = { ...near, lat: 35.7074501, lng: 139.7725822, apple_place_id: "I2" }
+  const out = merge([g], [near, far])
+  expect(out).toHaveLength(2)
+  expect(out[0]).toMatchObject({ google_place_id: "ChIJ1", apple_place_id: "I1", sources: ["google", "apple"] })
+  expect(out[1].apple_place_id).toBe("I2")
+})
+
+test("a Threads page gives the author's own replies that continue the post", () => {
+  const node = (code: string, user: string, text: string, at: number) => ({ node: { code, user: { username: user }, taken_at: at, caption: { text } } })
+  const data = {
+    root: { code: "ROOT", user: { username: "shop" }, taken_at: 1, caption: { text: "first" } },
+    a: { edges: [node("R2", "shop", "📍人形町今半", 3), node("R3", "shop", "more", 4)] },
+    b: { edges: [node("C1", "fan", "is it good?", 2), node("C2", "shop", "yes", 5)] },
+  }
+  const html = `<script type="application/json" data-sjs>${JSON.stringify(data)}</script>`
+  expect(threadOf(html, "shop", "ROOT")).toEqual(["📍人形町今半", "more"])
+  const post = parsePost(`<meta property="og:title" content="Shop (&#064;shop) on Threads" />${html}`, new URL("https://www.threads.com/@shop/post/ROOT"))
+  expect(post.thread).toEqual(["📍人形町今半", "more"])
 })
