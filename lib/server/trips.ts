@@ -318,10 +318,10 @@ export function saveTrip(input: Row): Trip {
         now,
         id
       )
-      // Places on days the trip no longer has go back to the saved places, so none disappear.
+      // Places on days the trip no longer has go back to the owner's saved places, so none disappear.
       d.prepare(
-        "update places set day = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
-      ).run(now, id, next.startDate, next.endDate)
+        "update places set trip_id = null, user_id = ?, day = null, until = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
+      ).run(OWNER_VIEWER.id, now, id, next.startDate, next.endDate)
       d.exec("commit")
     } catch (error) {
       d.exec("rollback")

@@ -129,3 +129,12 @@ test("a saved place moves into a trip with a day, and back out with day null", (
   expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
   expect(() => trips.updatePlace({ id: p.id, day: "2027-01-05" })).toThrow("trip")
 })
+
+test("shortening a trip sends places on lost days back to the owner's saved places", () => {
+  trips.saveTrip({ id: "short", title: "短", country: "jp", start_date: "2027-03-01", end_date: "2027-03-05" })
+  const [p] = trips.addPlaces("short", [{ name: "淺草寺", day: "2027-03-05", lat: 35.714, lng: 139.796 }])
+  trips.saveTrip({ id: "short", end_date: "2027-03-03" })
+  expect(trips.listSaved(owner).find((q) => q.id === p.id)).toMatchObject({ tripId: null, day: null, country: "jp" })
+  trips.deleteTrip("short")
+  expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
+})
