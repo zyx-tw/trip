@@ -64,7 +64,11 @@ const Picked = z.object({
           .describe(
             "The country the place is in, as a lower-case ISO 3166-1 alpha-2 code, for example jp, tw or kr."
           ),
-        category: z.enum(CATEGORIES),
+        category: z
+          .enum(CATEGORIES)
+          .describe(
+            "The most specific one: park for a park or garden, museum for a museum or gallery, bar for a bar or izakaya, onsen for a hot spring or bathhouse, toilet for a public toilet."
+          ),
         note: z.string().describe("Why go and what to order, from the text."),
         from_map: z
           .string()

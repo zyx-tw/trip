@@ -1,38 +1,53 @@
 export const CATEGORIES = [
   "sight",
+  "park",
+  "museum",
   "food",
+  "bar",
   "cafe",
   "sweets",
   "shop",
+  "onsen",
   "hotel",
   "station",
   "airport",
+  "toilet",
   "other",
 ] as const
 export type Category = (typeof CATEGORIES)[number]
 
 export const CATEGORY_LABEL: Record<Category, string> = {
   sight: "景點",
+  park: "公園",
+  museum: "博物館",
   food: "餐廳",
+  bar: "酒吧",
   cafe: "咖啡",
   sweets: "甜點",
   shop: "商店",
+  onsen: "溫泉",
   hotel: "住宿",
   station: "車站",
   airport: "機場",
+  toilet: "廁所",
   other: "其他",
 }
 
 /** The pin on the map and the mark in the list for each category. U+FE0F asks for the emoji, not the text glyph. */
 export const CATEGORY_EMOJI: Record<Category, string> = {
   sight: "⛩️",
+  park: "🌳",
+  museum: "🏛️",
   food: "🍜",
+  bar: "🍺",
   cafe: "\u2615\ufe0f",
   sweets: "🍧",
   shop: "🛍️",
+  onsen: "\u2668\ufe0f",
   hotel: "🏨",
   station: "🚉",
   airport: "\u2708\ufe0f",
+  toilet: "🚻",
   other: "📍",
 }
 
