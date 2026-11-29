@@ -1,5 +1,6 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
+import { findPlace, readPost } from "./lookup"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
@@ -231,6 +232,28 @@ const tools: Tool[] = [
     ),
     annotations: { readOnlyHint: true },
     run: stationDepartures,
+  },
+  {
+    name: "read_post",
+    description:
+      "The author, caption and pictures of an Instagram or Threads post, from its link (share links work). Use it when someone shares a post about a place: pick the places out of the caption, then find_place each. A Threads post gives its first part only, and a long Instagram caption is cut at about 2000 characters.",
+    inputSchema: object({ url: str("The post's https link.") }, ["url"]),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: (a) => readPost(a.url),
+  },
+  {
+    name: "find_place",
+    description:
+      "Candidate places with coordinates for an address or a name, best first. A Japanese street address goes to the national address register and lands on its block; a name goes to OpenStreetMap, which knows many shops but not all. A chain gives one candidate per branch: pick by the area the source names. Search the address when the source gives one.",
+    inputSchema: object(
+      {
+        query: str("A street address, or a place's name as written in the country, for example 人形町今半."),
+        country: { type: "string", enum: Object.keys(COUNTRIES), description: "Default jp." },
+      },
+      ["query"],
+    ),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: (a) => findPlace(a.query, typeof a.country === "string" ? a.country : "jp"),
   },
   {
     name: "delete_places",
