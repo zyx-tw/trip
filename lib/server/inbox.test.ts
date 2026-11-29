@@ -8,6 +8,11 @@ process.env.TRIP_DATA = mkdtempSync(join(tmpdir(), "trip-inbox-"))
 process.env.TRIP_TOKEN = "t".repeat(40)
 process.env.TRIP_READ_TOKEN = "r".repeat(40)
 const { db } = await import("./db")
+// Bun runs test files in one process: another file may have read the config first.
+Object.assign((await import("./config")).config(), {
+  token: "t".repeat(40),
+  readToken: "r".repeat(40),
+})
 const { viewer, writer } = await import("./auth")
 const trips = await import("./trips")
 const { addShare, listShares, resume } = await import("./inbox")
