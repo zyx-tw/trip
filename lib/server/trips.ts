@@ -327,6 +327,7 @@ function renameTrip(id: string, newId: string): Trip {
     ).run(newId, Date.now(), id)
     d.prepare("update places set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(newId, id)
+    d.prepare("update shares set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("delete from trips where id = ?").run(id)
     d.exec("commit")
   } catch (error) {

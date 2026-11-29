@@ -20,7 +20,7 @@ export type Share = {
   id: string
   url: string
   text: string
-  status: "waiting" | "done" | "failed"
+  status: "waiting" | "reading" | "done" | "failed"
   error: string
   /** The saved places this share added. */
   places: string[]
@@ -31,17 +31,30 @@ export type Share = {
 /** Shares one person may send in an hour; each one costs a model call. */
 const PER_HOUR = 30
 const MAX_TEXT = 8000
+/** A share still reading after this long was cut off by a restart; the worst case of one read is about 5 minutes. */
+const STALE_MS = 15 * 60_000
+const MAX_ATTEMPTS = 3
 
 const Picked = z.object({
   places: z
     .array(
       z.object({
-        name: z.string().describe("The name as written in the country, for example the Japanese name in Japan."),
-        name_zh: z.string().describe("The name in Traditional Chinese (Taiwan usage). Empty when it would be the same."),
-        address: z.string().describe("The street address when the text gives one, else empty."),
+        name: z
+          .string()
+          .describe(
+            "The name as written in the country, for example the Japanese name in Japan."
+          ),
+        name_zh: z
+          .string()
+          .describe(
+            "The name in Traditional Chinese (Taiwan usage). Empty when it would be the same."
+          ),
+        address: z
+          .string()
+          .describe("The street address when the text gives one, else empty."),
         category: z.enum(CATEGORIES),
         note: z.string().describe("Why go and what to order, from the text."),
-      }),
+      })
     )
     .max(10),
 })
@@ -60,10 +73,23 @@ const g = globalThis as unknown as { tripAnthropic?: Anthropic }
 function client(): Anthropic | null {
   const key = config().anthropicKey
   if (!key) return null
-  return (g.tripAnthropic ??= new Anthropic({ apiKey: key }))
+  return (g.tripAnthropic ??= new Anthropic({
+    apiKey: key,
+    timeout: 60_000,
+    maxRetries: 1,
+  }))
 }
 
-type Row = { id: string; url: string; text: string; status: Share["status"]; error: string; places: string; by: string; created_at: number }
+type Row = {
+  id: string
+  url: string
+  text: string
+  status: Share["status"]
+  error: string
+  places: string
+  by: string
+  created_at: number
+}
 
 const toShare = (r: Row): Share => ({
   id: r.id,
@@ -80,25 +106,40 @@ const toShare = (r: Row): Share => ({
 export function listShares(tripId: string): Share[] {
   const rows = db()
     .prepare(
-      "select s.id, s.url, s.text, s.status, s.error, s.places, u.name as by, s.created_at from shares s join users u on u.id = s.user_id where s.trip_id = ? order by s.created_at desc limit 100",
+      "select s.id, s.url, s.text, s.status, s.error, s.places, u.name as by, s.created_at from shares s join users u on u.id = s.user_id where s.trip_id = ? order by s.created_at desc limit 100"
     )
     .all(tripId) as Row[]
   return rows.map(toShare)
 }
 
-function setStatus(id: string, status: Share["status"], error = "", places: string[] = []) {
+function setStatus(
+  id: string,
+  status: Share["status"],
+  error = "",
+  places: string[] = []
+) {
   db()
-    .prepare("update shares set status = ?, error = ?, places = ?, updated_at = ? where id = ?")
+    .prepare(
+      "update shares set status = ?, error = ?, places = ?, updated_at = ? where id = ?"
+    )
     .run(status, error.slice(0, 500), JSON.stringify(places), Date.now(), id)
 }
 
 /** A link or text, or both, into the trip's inbox. Reading it happens after this returns. */
-export function addShare(who: Viewer, tripId: unknown, raw: { url?: unknown; text?: unknown }): Share {
-  if (typeof tripId !== "string" || !getTrip(tripId)) throw new InputError(`no trip "${String(tripId)}"`)
+export function addShare(
+  who: Viewer,
+  tripId: unknown,
+  raw: { url?: unknown; text?: unknown }
+): Share {
+  if (typeof tripId !== "string" || !getTrip(tripId))
+    throw new InputError(`no trip "${String(tripId)}"`)
   const url = typeof raw.url === "string" ? raw.url.trim() : ""
-  const text = typeof raw.text === "string" ? raw.text.trim().slice(0, MAX_TEXT) : ""
+  const text =
+    typeof raw.text === "string" ? raw.text.trim().slice(0, MAX_TEXT) : ""
   if (!url && !text) throw new InputError("share a url, a text, or both")
   if (url) {
+    if (url.length > 1000)
+      throw new InputError("url is longer than 1000 characters")
     try {
       if (new URL(url).protocol !== "https:") throw new Error()
     } catch {
@@ -106,44 +147,100 @@ export function addShare(who: Viewer, tripId: unknown, raw: { url?: unknown; tex
     }
   }
   const d = db()
-  const recent = d.prepare("select count(*) as n from shares where user_id = ? and created_at > ?").get(who.id, Date.now() - 3_600_000) as { n: number }
-  if (recent.n >= PER_HOUR) throw new InputError(`at most ${PER_HOUR} shares an hour; try again later`)
+  const recent = d
+    .prepare(
+      "select count(*) as n from shares where user_id = ? and created_at > ?"
+    )
+    .get(who.id, Date.now() - 3_600_000) as { n: number }
+  if (recent.n >= PER_HOUR)
+    throw new InputError(`at most ${PER_HOUR} shares an hour; try again later`)
   const id = crypto.randomUUID()
   const now = Date.now()
-  d.prepare("insert into shares (id, trip_id, user_id, url, text, status, created_at, updated_at) values (?, ?, ?, ?, ?, 'waiting', ?, ?)").run(id, tripId, who.id, url.slice(0, 2000), text, now, now)
+  d.prepare(
+    "insert into shares (id, trip_id, user_id, url, text, status, created_at, updated_at) values (?, ?, ?, ?, ?, 'waiting', ?, ?)"
+  ).run(id, tripId, who.id, url, text, now, now)
   emit(tripId)
   void work(id, tripId)
-  return listShares(tripId).find((s) => s.id === id)!
+  resume()
+  return shareOf(id)!
 }
 
-/** Shares left waiting by a restart start again. */
+function shareOf(id: string): Share | undefined {
+  const row = db()
+    .prepare(
+      "select s.id, s.url, s.text, s.status, s.error, s.places, u.name as by, s.created_at from shares s join users u on u.id = s.user_id where s.id = ?"
+    )
+    .get(id) as Row | undefined
+  return row && toShare(row)
+}
+
+/** Shares cut off by a restart read again, a few times at most. */
 export function resume() {
-  const rows = db().prepare("select id, trip_id from shares where status = 'waiting' and updated_at < ?").all(Date.now() - 120_000) as { id: string; trip_id: string }[]
+  const d = db()
+  const cutoff = Date.now() - STALE_MS
+  d.prepare(
+    "update shares set status = 'failed', error = 'reading kept stopping', updated_at = ? where status in ('waiting', 'reading') and updated_at < ? and attempts >= ?"
+  ).run(Date.now(), cutoff, MAX_ATTEMPTS)
+  const rows = d
+    .prepare(
+      "select id, trip_id from shares where status in ('waiting', 'reading') and updated_at < ?"
+    )
+    .all(cutoff) as { id: string; trip_id: string }[]
   for (const r of rows) {
-    db().prepare("update shares set updated_at = ? where id = ?").run(Date.now(), r.id)
+    d.prepare("update shares set status = 'waiting' where id = ?").run(r.id)
     void work(r.id, r.trip_id)
   }
 }
 
 async function work(id: string, tripId: string) {
-  try {
-    const added = await read(id, tripId)
-    setStatus(id, "done", added.skipped.join("; "), added.ids)
-  } catch (error) {
-    const known = error instanceof InputError || error instanceof Anthropic.APIError
-    if (!known) console.error("share", id, error)
-    setStatus(id, "failed", known ? (error as Error).message : "reading the post failed")
-  }
+  // Only one reader per share: the one that moves it from waiting to reading.
+  const claimed = db()
+    .prepare(
+      "update shares set status = 'reading', attempts = attempts + 1, updated_at = ? where id = ? and status = 'waiting'"
+    )
+    .run(Date.now(), id)
+  if (claimed.changes !== 1) return
   emit(tripId)
+  const ids: string[] = []
+  try {
+    const skipped = await read(id, tripId, ids)
+    setStatus(id, "done", skipped.join("; "), ids)
+  } catch (error) {
+    // Provider errors quote the upstream body; keep only the status.
+    const message =
+      error instanceof InputError
+        ? error.message
+        : error instanceof Anthropic.APIError
+          ? `the model call failed (${error.status ?? "no answer"})`
+          : "reading the post failed"
+    if (!(error instanceof InputError)) console.error("share", id, error)
+    setStatus(id, "failed", message, ids)
+  }
+  emit(tripOf(id) ?? tripId)
+}
+
+/** The trip a share belongs to now: a rename moves it, a delete removes it. */
+function tripOf(id: string): string | null {
+  const row = db()
+    .prepare("select trip_id from shares where id = ?")
+    .get(id) as { trip_id: string } | undefined
+  return row?.trip_id ?? null
 }
 
 const PAGE_LABEL: [RegExp, string][] = [
-  [/(^|\.)instagram\.com$/, "Instagram"],
-  [/(^|\.)threads\.(com|net)$/, "Threads"],
+  [/^(www\.)?instagram\.com$/, "Instagram"],
+  [/^(www\.)?threads\.(com|net)$/, "Threads"],
 ]
 
-async function read(id: string, tripId: string): Promise<{ ids: string[]; skipped: string[] }> {
-  const share = db().prepare("select url, text from shares where id = ?").get(id) as { url: string; text: string } | undefined
+/** Adds the places it finds to ids as it goes, so a failure halfway still reports them. */
+async function read(
+  id: string,
+  tripId: string,
+  ids: string[]
+): Promise<string[]> {
+  const share = db()
+    .prepare("select url, text from shares where id = ?")
+    .get(id) as { url: string; text: string } | undefined
   const trip = getTrip(tripId)
   if (!share || !trip) throw new InputError("the share or its trip is gone")
   const ai = client()
@@ -156,10 +253,20 @@ async function read(id: string, tripId: string): Promise<{ ids: string[]; skippe
     const host = new URL(share.url).hostname
     const label = PAGE_LABEL.find(([re]) => re.test(host))?.[1]
     if (label) {
-      const post = await readPost(share.url)
-      page = { label, url: post.url }
-      parts.push(post.author ? `Author: ${post.author}` : "", post.text, ...post.thread)
-    } else page = { label: host.replace(/^www\./, ""), url: share.url }
+      try {
+        const post = await readPost(share.url)
+        page = { label, url: post.url }
+        parts.push(
+          post.author ? `Author: ${post.author}` : "",
+          post.text,
+          ...post.thread
+        )
+      } catch (error) {
+        // The shared text can still carry the places when the link cannot be read.
+        if (!share.text) throw error
+        page = { label, url: share.url }
+      }
+    } else page = { label: "原文", url: share.url }
   }
   if (share.text) parts.push(share.text)
   const body = parts.filter(Boolean).join("\n\n").slice(0, MAX_TEXT)
@@ -167,18 +274,23 @@ async function read(id: string, tripId: string): Promise<{ ids: string[]; skippe
 
   const res = await ai.beta.messages.parse({
     model: "claude-opus-5-5",
-    max_tokens: 16000,
+    max_tokens: 4000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     output_config: { effort: "low", format: betaZodOutputFormat(Picked) },
     system: SYSTEM,
-    messages: [{ role: "user", content: `Trip: ${trip.title}, in ${country(trip.country).name}.\n\n<post>\n${body}\n</post>` }],
+    messages: [
+      {
+        role: "user",
+        content: `Trip: ${trip.title}, in ${country(trip.country).name}.\n\n<post>\n${body}\n</post>`,
+      },
+    ],
   })
-  if (res.stop_reason === "refusal") throw new InputError("the model declined to read this post")
+  if (res.stop_reason === "refusal")
+    throw new InputError("the model declined to read this post")
   const picked = res.parsed_output?.places ?? []
   if (!picked.length) throw new InputError("no places in this post")
 
-  const ids: string[] = []
   const skipped: string[] = []
   for (const p of picked) {
     const found = await locate(p.name, p.address, trip.country)
@@ -186,34 +298,46 @@ async function read(id: string, tripId: string): Promise<{ ids: string[]; skippe
       skipped.push(`${p.name}: not found on the map`)
       continue
     }
-    const dup = trip.places.find(
+    // The trip as it is now: renamed, deleted, or given the same place by another share meanwhile.
+    const now = tripOf(id)
+    if (!now) throw new InputError("the share or its trip is gone")
+    const dup = (getTrip(now)?.places ?? []).find(
       (q) =>
         (found.google_place_id && q.googlePlaceId === found.google_place_id) ||
         (found.apple_place_id && q.applePlaceId === found.apple_place_id) ||
-        (q.name === p.name && meters(q, found) < 100),
+        (q.name === p.name && meters(q, found) < 100)
     )
     if (dup) {
       skipped.push(`${p.name}: already on the trip`)
       continue
     }
-    const [place] = addPlaces(tripId, [
-      {
-        name: p.name,
-        name_zh: p.name_zh === p.name ? "" : p.name_zh,
-        category: p.category,
-        lat: found.lat,
-        lng: found.lng,
-        address: p.address || (found.sources.includes("gsi") ? "" : found.address),
-        note: p.note,
-        google_place_id: found.google_place_id ?? "",
-        apple_place_id: found.apple_place_id ?? "",
-        pages: page ? [page] : [],
-      },
-    ])
-    trip.places.push(place)
+    let place
+    try {
+      ;[place] = addPlaces(now, [
+        {
+          name: p.name.slice(0, 200),
+          name_zh: p.name_zh === p.name ? "" : p.name_zh.slice(0, 200),
+          category: p.category,
+          lat: found.lat,
+          lng: found.lng,
+          address: (
+            p.address || (found.sources.includes("gsi") ? "" : found.address)
+          ).slice(0, 500),
+          // The post is someone else's words: keep its text, not its links.
+          note: p.note.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").slice(0, 2000),
+          google_place_id: found.google_place_id ?? "",
+          apple_place_id: found.apple_place_id ?? "",
+          pages: page ? [page] : [],
+        },
+      ])
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error
+      skipped.push(`${p.name}: ${error.message}`)
+      continue
+    }
     ids.push(place.id)
   }
-  return { ids, skipped }
+  return skipped
 }
 
 /**
@@ -221,8 +345,15 @@ async function read(id: string, tripId: string): Promise<{ ids: string[]; skippe
  * the post gives one, picks the branch at that address, or stands in when the
  * name finds nothing near it.
  */
-async function locate(name: string, address: string, countryCode: string): Promise<Found | null> {
-  const at = address && isAddress(address) ? (await findPlace(address, countryCode)).places[0] : undefined
+async function locate(
+  name: string,
+  address: string,
+  countryCode: string
+): Promise<Found | null> {
+  const at =
+    address && isAddress(address)
+      ? (await findPlace(address, countryCode)).places[0]
+      : undefined
   const { places } = await findPlace(name, countryCode, at)
   if (!at) return places[0] ?? null
   return places.find((f) => meters(f, at) <= 300) ?? at

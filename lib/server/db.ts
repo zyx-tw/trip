@@ -80,6 +80,7 @@ const STEPS = [
      status text not null,
      error text not null default '',
      places text not null default '[]',
+     attempts integer not null default 0,
      created_at integer not null,
      updated_at integer not null
    );

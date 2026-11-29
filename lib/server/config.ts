@@ -25,7 +25,7 @@ export type Config = {
   googlePlacesKey: string | null
   /** An Apple Maps Server API key; find_place asks Apple Maps when set. */
   appleMaps: { teamId: string; keyId: string; key: string } | null
-  /** A Claude API key; shared posts wait unread without it. */
+  /** A Claude API key; without it every shared post fails. */
   anthropicKey: string | null
 }
 
