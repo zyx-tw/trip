@@ -56,6 +56,12 @@ function withLinks(tripId: string) {
   return { ...trip, places: trip.places.map((p) => ({ ...p, links: c.placeLinks(p) })) }
 }
 
+/** A point from tool arguments, or undefined when it is not one. */
+function nearOf(v: unknown) {
+  const p = v as { lat?: unknown; lng?: unknown } | undefined
+  return p && typeof p.lat === "number" && typeof p.lng === "number" && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { lat: p.lat, lng: p.lng } : undefined
+}
+
 const point = { type: "object", properties: { lat: { type: "number" }, lng: { type: "number" } }, required: ["lat", "lng"], additionalProperties: false }
 
 async function planRoute(a: Args) {
@@ -236,7 +242,7 @@ const tools: Tool[] = [
   {
     name: "read_post",
     description:
-      "The author, caption and pictures of an Instagram or Threads post, from its link (share links work). Use it when someone shares a post about a place: pick the places out of the caption, then find_place each. A Threads post gives its first part only, and a long Instagram caption is cut at about 2000 characters.",
+      "The author, caption and pictures of an Instagram or Threads post, from its link (share links work). On Threads, thread lists the author's own replies that continue the post, where a place's name often is. Use it when someone shares a post about a place: pick the places out of the caption and the thread, then find_place each. A long Instagram caption is cut at about 2000 characters.",
     inputSchema: object({ url: str("The post's https link.") }, ["url"]),
     annotations: { readOnlyHint: true, openWorldHint: true },
     run: (a) => readPost(a.url),
@@ -244,16 +250,17 @@ const tools: Tool[] = [
   {
     name: "find_place",
     description:
-      "Candidate places with coordinates for an address or a name, best first. A Japanese street address goes to the national address register and lands on its block; a name goes to OpenStreetMap, which knows many shops but not all. A chain gives one candidate per branch: pick by the area the source names. Search the address when the source gives one.",
+      "Candidate places with coordinates for an address or a name, best first. A name goes to Google Maps and Apple Maps, and each candidate carries the google_place_id and apple_place_id to give add_places; OpenStreetMap answers only when both find nothing. A Japanese street address goes to the national address register and lands on its block, without ids. A chain gives one candidate per branch: pick by the area the source names, or pass near.",
     inputSchema: object(
       {
-        query: str("A street address, or a place's name as written in the country, for example 人形町今半."),
+        query: str("A place's name as written in the country, for example 人形町今半, or a street address."),
         country: { type: "string", enum: Object.keys(COUNTRIES), description: "Default jp." },
+        near: { ...point, description: "Prefer candidates around this point, for example the area the post names." },
       },
       ["query"],
     ),
     annotations: { readOnlyHint: true, openWorldHint: true },
-    run: (a) => findPlace(a.query, typeof a.country === "string" ? a.country : "jp"),
+    run: (a) => findPlace(a.query, typeof a.country === "string" ? a.country : "jp", nearOf(a.near)),
   },
   {
     name: "delete_places",
