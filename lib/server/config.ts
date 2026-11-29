@@ -25,6 +25,8 @@ export type Config = {
   googlePlacesKey: string | null
   /** An Apple Maps Server API key; find_place asks Apple Maps when set. */
   appleMaps: { teamId: string; keyId: string; key: string } | null
+  /** A Claude API key; without it every shared post fails. */
+  anthropicKey: string | null
 }
 
 let cached: Config | undefined
@@ -50,6 +52,7 @@ export function config(env: Record<string, string | undefined> = process.env): C
     readToken,
     openDev,
     googlePlacesKey: env.TRIP_GOOGLE_PLACES_KEY?.trim() || null,
+    anthropicKey: env.TRIP_ANTHROPIC_KEY?.trim() || null,
     appleMaps: apple.every(Boolean) ? { teamId: apple[0], keyId: apple[1], key: apple[2] } : null,
   }
   return cached
