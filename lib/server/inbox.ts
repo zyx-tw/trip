@@ -219,6 +219,16 @@ async function work(id: string, tripId: string) {
   emit(tripOf(id) ?? tripId)
 }
 
+/** The note without Markdown links, nested ones too. */
+function unlink(note: string): string {
+  for (let i = 0; i < 10; i++) {
+    const next = note.replace(/\[([^\[\]]*)\]\([^()]*\)/g, "$1")
+    if (next === note) break
+    note = next
+  }
+  return note
+}
+
 /** The trip a share belongs to now: a rename moves it, a delete removes it. */
 function tripOf(id: string): string | null {
   const row = db()
@@ -324,7 +334,7 @@ async function read(
             p.address || (found.sources.includes("gsi") ? "" : found.address)
           ).slice(0, 500),
           // The post is someone else's words: keep its text, not its links.
-          note: p.note.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").slice(0, 2000),
+          note: unlink(p.note).slice(0, 2000),
           google_place_id: found.google_place_id ?? "",
           apple_place_id: found.apple_place_id ?? "",
           pages: page ? [page] : [],

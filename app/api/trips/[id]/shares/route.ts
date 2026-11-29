@@ -6,6 +6,20 @@ import { InputError, getTrip } from "@/lib/server/trips"
 
 const MAX_BODY = 64 * 1024
 
+/** The body, or null once it passes MAX_BODY bytes; stops reading there. */
+async function readCapped(req: Request): Promise<string | null> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  if (req.body) {
+    for await (const chunk of req.body) {
+      size += chunk.byteLength
+      if (size > MAX_BODY) return null
+      chunks.push(chunk)
+    }
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
+
 export async function GET(
   req: Request,
   ctx: RouteContext<"/api/trips/[id]/shares">
@@ -38,8 +52,8 @@ export async function POST(
     return Response.json({ error: "too large" }, { status: 413 })
   let body: { url?: unknown; text?: unknown }
   try {
-    const raw = await req.text()
-    if (raw.length > MAX_BODY)
+    const raw = await readCapped(req)
+    if (raw === null)
       return Response.json({ error: "too large" }, { status: 413 })
     body = JSON.parse(raw) as typeof body
   } catch {
