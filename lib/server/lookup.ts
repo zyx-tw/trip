@@ -358,14 +358,14 @@ export type Details = {
   phone: string
   rating: number | null
   ratings: number
-  /** One line, such as 週一至週五 11:00 – 20:00；週六至週日 休息, or empty. */
+  /** The week's hours as one line in Chinese, weekday runs merged, or empty. */
   hours: string
 }
 
 const DAYS = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 const SHORT = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
 
-/** Google's seven "星期一: 11:00 – 20:00" lines as one, with runs of days that keep the same hours merged. */
+/** Google's seven weekday lines (Chinese day name, colon, hours) as one, with runs of days that keep the same hours merged. */
 export function hoursLine(lines: string[]): string {
   const byDay = DAYS.map((d) => {
     const line = lines.find((l) => l.startsWith(d))
