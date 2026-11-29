@@ -10,8 +10,8 @@ import {
 } from "../types"
 import type { Viewer } from "./auth"
 import { db } from "./db"
-import { emit } from "./events"
-import { tripLegs } from "./routing"
+import { SAVED, emit } from "./events"
+import { meters, tripLegs } from "./routing"
 
 /** A mistake in the caller's input. The message says what to fix. */
 export class InputError extends Error {}
@@ -23,7 +23,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * Tells open pages the trip changed, and works out its walks and rides in the
  * background, so the page finds them cached instead of waiting on the routers.
  */
-function changed(tripId: string) {
+function changed(tripId: string | null) {
+  if (!tripId) return emit(SAVED)
   emit(tripId)
   setTimeout(() => {
     const trip = getTrip(tripId)
@@ -50,7 +51,8 @@ const names = () =>
 
 const toPlace = (r: Row, people = names()): Place => ({
   id: String(r.id),
-  tripId: String(r.trip_id),
+  tripId: r.trip_id == null ? null : String(r.trip_id),
+  country: String(r.country),
   day: r.day == null ? null : String(r.day),
   position: Number(r.position),
   time: r.time == null ? null : String(r.time),
@@ -220,17 +222,38 @@ function members(tripId: string): Person[] {
     .map(toPerson)
 }
 
-export function getTrip(id: string): TripWithPlaces | null {
+/**
+ * The trip with its planned places, then the viewer's saved places in the trip's country, so the
+ * page and the app list them with the trip. Saved places are the viewer's own, not the trip's.
+ */
+export function getTrip(id: string, who: Viewer = OWNER_VIEWER): TripWithPlaces | null {
   const row = db().prepare("select * from trips where id = ?").get(id)
   if (!row) return null
+  const trip = toTrip(row)
   const people = names()
-  const places = db()
-    .prepare(
-      "select * from places where trip_id = ? order by day is null, day, position, created_at"
-    )
+  const planned = db()
+    .prepare("select * from places where trip_id = ? order by day, position, created_at")
     .all(id)
     .map((r) => toPlace(r, people))
-  return { ...toTrip(row), members: members(id), places }
+  const saved = db()
+    .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by created_at")
+    .all(who.id, trip.country)
+    .map((r) => toPlace(r, people))
+  return { ...trip, members: members(id), places: [...planned, ...saved] }
+}
+
+export const OWNER_VIEWER: Viewer = { id: "owner", owner: true }
+
+/** A person's saved places anywhere, nearest first when a point is given, else newest first. */
+export function listSaved(who: Viewer, near?: { lat: number; lng: number }): Place[] {
+  const people = names()
+  const places = db()
+    .prepare("select * from places where trip_id is null and user_id = ? order by created_at desc")
+    .all(who.id)
+    .map((r) => toPlace(r, people))
+  if (!near) return places
+  const away = (p: Place) => meters(near, p)
+  return places.sort((a, b) => away(a) - away(b))
 }
 
 function requireTrip(id: unknown): Trip {
@@ -327,7 +350,6 @@ function renameTrip(id: string, newId: string): Trip {
     ).run(newId, Date.now(), id)
     d.prepare("update places set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(newId, id)
-    d.prepare("update shares set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("delete from trips where id = ?").run(id)
     d.exec("commit")
   } catch (error) {
@@ -361,9 +383,13 @@ function checkUntil(trip: Trip, day: string | null, until: string | null) {
   checkDay(trip, until)
 }
 
-/** Adds places to a trip. Each goes last on its day unless it names a position. */
-export function addPlaces(tripId: unknown, items: unknown): Place[] {
-  const trip = requireTrip(tripId)
+/**
+ * Adds places to a trip, each last on its day unless it names a position. A place with no day is
+ * saved: it goes to the person's saved places, in the trip's country. With no trip (tripId null)
+ * every place is saved and names its own country.
+ */
+export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_VIEWER): Place[] {
+  const trip = tripId === null ? null : requireTrip(tripId)
   if (!Array.isArray(items) || items.length === 0 || items.length > 100)
     throw new InputError("places must be a list of 1 to 100 places")
   const d = db()
@@ -379,26 +405,30 @@ export function addPlaces(tripId: unknown, items: unknown): Place[] {
       const lng = coord(item.lng, `${at}.lng`, 180)
       if (!name || lat === undefined || lng === undefined)
         throw new InputError(`${at} needs name, lat and lng`)
-      const day =
-        item.day === null ? null : (date(item.day, `${at}.day`) ?? null)
-      checkDay(trip, day)
-      const until = date(item.until, `${at}.until`) ?? null
-      checkUntil(trip, day, until)
+      const day = !trip || item.day === null ? null : (date(item.day, `${at}.day`) ?? null)
+      if (trip) checkDay(trip, day)
+      const until = day ? (date(item.until, `${at}.until`) ?? null) : null
+      if (trip) checkUntil(trip, day, until)
+      const country = trip ? trip.country : text(item.country, `${at}.country`, 2)?.toLowerCase()
+      if (!country || !/^[a-z]{2}$/.test(country))
+        throw new InputError(`${at}.country must be a two-letter country code, for example jp`)
       const last = d
         .prepare(
-          "select max(position) as p from places where trip_id = ? and day is ?"
+          day ? "select max(position) as p from places where trip_id = ? and day = ?" : "select max(position) as p from places where trip_id is null and user_id = ? and ? is null"
         )
-        .get(trip.id, day) as { p: number | null }
+        .get(day ? trip!.id : who.id, day) as { p: number | null }
       const position =
         typeof item.position === "number"
           ? Math.trunc(item.position)
           : (last.p ?? -1) + 1
       const id = newId()
       d.prepare(
-        "insert into places (id, trip_id, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, until, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "insert into places (id, trip_id, user_id, country, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, until, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).run(
         id,
-        trip.id,
+        day ? trip!.id : null,
+        day ? null : who.id,
+        country,
         day,
         position,
         clock(item.time, `${at}.time`) ?? null,
@@ -426,7 +456,7 @@ export function addPlaces(tripId: unknown, items: unknown): Place[] {
     d.exec("rollback")
     throw error
   }
-  changed(trip.id)
+  if (trip) changed(trip.id)
   return ids.map((id) =>
     toPlace(d.prepare("select * from places where id = ?").get(id) as Row)
   )
@@ -440,15 +470,21 @@ function requirePlace(id: unknown): Place {
   return toPlace(row)
 }
 
-/** Changes the fields given. day=null moves the place back to the saved places. */
-export function updatePlace(input: Row): Place {
+/**
+ * Changes the fields given. day=null moves a planned place to the saved places of `who`; a day
+ * moves a saved place onto a trip, which `trip` names.
+ */
+export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
   const place = requirePlace(input.id)
-  const trip = requireTrip(place.tripId)
+  // A day puts it on a trip (its own, or the one named for a saved place); no day makes it saved.
   const day = input.day === null ? null : (date(input.day, "day") ?? place.day)
-  checkDay(trip, day)
-  const until =
-    input.until === null ? null : (date(input.until, "until") ?? place.until)
-  checkUntil(trip, day, until)
+  const trip = day ? requireTrip(place.tripId ?? input.trip) : null
+  if (trip) checkDay(trip, day)
+  const until = !day || input.until === null ? null : (date(input.until, "until") ?? place.until)
+  if (trip) checkUntil(trip, day, until)
+  const tripId = trip ? trip.id : null
+  const savedBy = db().prepare("select user_id from places where id = ?").get(place.id) as { user_id: string | null }
+  const owner = trip ? null : (savedBy.user_id ?? who.id)
   const next = {
     day,
     until,
@@ -479,9 +515,11 @@ export function updatePlace(input: Row): Place {
   }
   db()
     .prepare(
-      "update places set day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, attendees = ?, until = ?, updated_at = ? where id = ?"
+      "update places set trip_id = ?, user_id = ?, day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, attendees = ?, until = ?, updated_at = ? where id = ?"
     )
     .run(
+      tripId,
+      owner,
       next.day,
       next.position,
       next.time,
@@ -503,6 +541,7 @@ export function updatePlace(input: Row): Place {
       place.id
     )
   changed(place.tripId)
+  if (tripId !== place.tripId) changed(tripId)
   return requirePlace(place.id)
 }
 

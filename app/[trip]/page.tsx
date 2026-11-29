@@ -13,7 +13,7 @@ export default async function Page({ params }: PageProps<"/[trip]">) {
   const who = await signedIn((await headers()).get("cookie"))
   if (!who) return <SignIn />
   const id = (await params).trip
-  const trip = canSee(who, id) ? getTrip(id) : null
+  const trip = canSee(who, id) ? getTrip(id, who) : null
   if (!trip) notFound()
   return <TripView initial={trip} />
 }

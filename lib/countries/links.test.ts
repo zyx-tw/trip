@@ -7,6 +7,7 @@ import { jp } from "./jp"
 const place: Place = {
   id: "a",
   tripId: "t",
+  country: "jp",
   day: null,
   position: 0,
   time: null,

@@ -94,6 +94,61 @@ const STEPS = [
      created_at integer not null,
      expires_at integer not null
    );`,
+  // Saved places belong to a person, not a trip: a place with no day has no trip and an owner,
+  // and keeps its country, from the trip it was saved under. Shares go to the person's saved places.
+  // Nothing references places or shares, so rebuilding them cascades nowhere.
+  `create table places_next (
+     id text primary key,
+     trip_id text references trips(id) on delete cascade,
+     user_id text references users(id),
+     country text not null default '',
+     day text,
+     position integer not null default 0,
+     time text,
+     until text,
+     name text not null,
+     name_zh text not null default '',
+     category text not null default 'other',
+     lat real not null,
+     lng real not null,
+     address text not null default '',
+     note text not null default '',
+     url text not null default '',
+     google_place_id text not null default '',
+     apple_place_id text not null default '',
+     photos text not null default '[]',
+     pages text not null default '[]',
+     attendees text not null default '[]',
+     created_at integer not null,
+     updated_at integer not null,
+     check ((trip_id is null) = (day is null)),
+     check (trip_id is not null or user_id is not null)
+   );
+   insert into places_next (id, trip_id, user_id, country, day, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, created_at, updated_at)
+     select p.id, case when p.day is null then null else p.trip_id end, case when p.day is null then 'owner' else null end,
+       t.country, p.day, p.position, p.time, p.until, p.name, p.name_zh, p.category, p.lat, p.lng, p.address, p.note, p.url,
+       p.google_place_id, p.apple_place_id, p.photos, p.pages, p.attendees, p.created_at, p.updated_at
+     from places p join trips t on t.id = p.trip_id;
+   drop table places;
+   alter table places_next rename to places;
+   create index places_trip on places(trip_id, day, position);
+   create index places_saved on places(user_id) where trip_id is null;
+   create table shares_next (
+     id text primary key,
+     user_id text not null references users(id),
+     url text not null default '',
+     text text not null default '',
+     status text not null,
+     error text not null default '',
+     places text not null default '[]',
+     attempts integer not null default 0,
+     created_at integer not null,
+     updated_at integer not null
+   );
+   insert into shares_next select id, user_id, url, text, status, error, places, attempts, created_at, updated_at from shares;
+   drop table shares;
+   alter table shares_next rename to shares;
+   create index shares_user on shares(user_id, created_at);`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

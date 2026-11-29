@@ -32,7 +32,7 @@ trips.saveTrip({
 const owner = { id: "owner", owner: true }
 const mika = { id: "u-inbox", owner: false }
 const ask = (token: string) =>
-  new Request("https://trip.test/api/trips/tokyo/shares", {
+  new Request("https://trip.test/api/saved/shares", {
     method: "POST",
     headers: { authorization: `Bearer ${token}` },
   })
@@ -44,22 +44,21 @@ test("the read-only token reads but never writes", async () => {
 })
 
 test("a share needs a url or a text, and an https url", () => {
-  expect(() => addShare(owner, "tokyo", {})).toThrow("url, a text, or both")
+  expect(() => addShare(owner, {})).toThrow("url, a text, or both")
   expect(() =>
-    addShare(owner, "tokyo", { url: "http://www.instagram.com/p/A/" })
+    addShare(owner, { url: "http://www.instagram.com/p/A/" })
   ).toThrow("https")
-  expect(() => addShare(owner, "nowhere", { text: "x" })).toThrow("no trip")
 })
 
 test("a share is read at once, then fails plainly without a Claude key", async () => {
-  const share = addShare(owner, "tokyo", { text: "📍 矢口書店" })
+  const share = addShare(owner, { text: "📍 矢口書店" })
   expect(share).toMatchObject({
     status: "reading",
     by: "owner",
     text: "📍 矢口書店",
   })
   await Bun.sleep(20)
-  expect(listShares("tokyo")[0]).toMatchObject({
+  expect(listShares(owner)[0]).toMatchObject({
     id: share.id,
     status: "failed",
     error: "no Claude API key on the server",
@@ -67,7 +66,7 @@ test("a share is read at once, then fails plainly without a Claude key", async (
 })
 
 test("a share that a restart cut off reads again, once at a time, and gives up after 3 tries", async () => {
-  const share = addShare(owner, "tokyo", { text: "x" })
+  const share = addShare(owner, { text: "x" })
   await Bun.sleep(20)
   const set = db().prepare(
     "update shares set status = 'reading', attempts = ?, updated_at = 0 where id = ?"
@@ -83,26 +82,50 @@ test("a share that a restart cut off reads again, once at a time, and gives up a
   expect(row()).toEqual({ status: "failed", attempts: 2 })
   set.run(3, share.id)
   resume()
-  expect(listShares("tokyo").find((s) => s.id === share.id)?.error).toBe(
+  expect(listShares(owner).find((s) => s.id === share.id)?.error).toBe(
     "reading kept stopping"
   )
 })
 
 test("one person sends at most 30 shares an hour", () => {
-  for (let i = 0; i < 30; i++) addShare(mika, "tokyo", { text: `place ${i}` })
-  expect(() => addShare(mika, "tokyo", { text: "one more" })).toThrow(
+  for (let i = 0; i < 30; i++) addShare(mika, { text: `place ${i}` })
+  expect(() => addShare(mika, { text: "one more" })).toThrow(
     "at most 30"
   )
   expect(() =>
-    addShare(owner, "tokyo", { text: "owner still can" })
+    addShare(owner, { text: "owner still can" })
   ).not.toThrow()
 })
 
-test("renaming a trip keeps its inbox", async () => {
-  const { saveTrip } = await import("./trips")
-  const before = listShares("tokyo").length
-  expect(before).toBeGreaterThan(0)
-  saveTrip({ id: "tokyo", new_id: "tokyo-2" })
-  expect(listShares("tokyo-2").length).toBe(before)
-  saveTrip({ id: "tokyo-2", new_id: "tokyo" })
+test("each person sees only their own inbox", () => {
+  expect(listShares(mika).length).toBe(30)
+  expect(listShares(owner).every((s) => s.by !== "Inbox")).toBe(true)
+})
+
+test("saved places belong to one person, worldwide, and show in trips of their country", () => {
+  const [tokyo] = trips.addPlaces(null, [{ name: "矢口書店", lat: 35.696, lng: 139.757, country: "jp" }], owner)
+  const [taipei] = trips.addPlaces(null, [{ name: "鼎泰豐", lat: 25.033, lng: 121.53, country: "tw" }], owner)
+  const [hers] = trips.addPlaces(null, [{ name: "Mika's", lat: 35.7, lng: 139.7, country: "jp" }], mika)
+  expect(tokyo).toMatchObject({ tripId: null, day: null, country: "jp" })
+  expect(() => trips.addPlaces(null, [{ name: "x", lat: 1, lng: 1 }], owner)).toThrow("country")
+
+  const mine = trips.getTrip("tokyo", owner)!.places.map((p) => p.id)
+  expect(mine).toContain(tokyo.id)
+  expect(mine).not.toContain(taipei.id)
+  expect(mine).not.toContain(hers.id)
+  expect(trips.getTrip("tokyo", mika)!.places.map((p) => p.id)).toEqual([hers.id])
+
+  const near = trips.listSaved(owner, { lat: 25.04, lng: 121.5 }).map((p) => p.id)
+  expect(near.indexOf(taipei.id)).toBeLessThan(near.indexOf(tokyo.id))
+})
+
+test("a saved place moves into a trip with a day, and back out with day null", () => {
+  const [p] = trips.addPlaces(null, [{ name: "神保町", lat: 35.695, lng: 139.758, country: "jp" }], owner)
+  const planned = trips.updatePlace({ id: p.id, trip: "tokyo", day: "2027-01-05" })
+  expect(planned).toMatchObject({ tripId: "tokyo", day: "2027-01-05" })
+  expect(trips.listSaved(owner).map((q) => q.id)).not.toContain(p.id)
+  const back = trips.updatePlace({ id: p.id, day: null })
+  expect(back).toMatchObject({ tripId: null, day: null, country: "jp" })
+  expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
+  expect(() => trips.updatePlace({ id: p.id, day: "2027-01-05" })).toThrow("trip")
 })

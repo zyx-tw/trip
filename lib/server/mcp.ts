@@ -1,12 +1,11 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
-import { OWNER } from "./auth"
 import { addShare, listShares, resume } from "./inbox"
 import { findPlace, readPost } from "./lookup"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
-import { InputError, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listTrips, saveTrip, setMembers, updatePlace } from "./trips"
+import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, updatePlace } from "./trips"
 
 // MCP over streamable HTTP, without sessions or streams: each POST carries one
 // JSON-RPC message and gets one JSON answer.
@@ -174,20 +173,25 @@ const tools: Tool[] = [
   {
     name: "add_places",
     description:
-      "Add 1 to 100 places to a trip in one call. Look up each place first and give its real coordinates, its official name in the country's language and a Traditional Chinese name. Open pages of the trip update at once.",
+      "Add 1 to 100 places in one call, to a trip or, without trip, to the saved places (收藏, one worldwide collection that every trip in the same country shows). Look up each place first and give its real coordinates, its official name in the country's language and a Traditional Chinese name. Open pages update at once.",
     inputSchema: object(
       {
-        trip: str("The trip id."),
-        places: { type: "array", minItems: 1, maxItems: 100, items: object(placeFields, ["name", "lat", "lng"]) },
+        trip: str("The trip id. Leave it out to save the places instead."),
+        places: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: object({ ...placeFields, country: str("Saved places only: the lower-case ISO 3166-1 alpha-2 code of the place's country, for example jp.") }, ["name", "lat", "lng"]),
+        },
       },
-      ["trip", "places"],
+      ["places"],
     ),
-    run: (a) => addPlaces(a.trip, a.places),
+    run: (a) => addPlaces(a.trip ?? null, a.places),
   },
   {
     name: "update_place",
-    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place again.",
-    inputSchema: object({ id: str("The place id from get_trip."), ...placeFields }, ["id"]),
+    description: "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place again; a day on a saved place needs trip and moves it into that trip.",
+    inputSchema: object({ id: str("The place id from get_trip or list_saved."), trip: str("The trip to move a saved place into, with day."), ...placeFields }, ["id"]),
     annotations: { idempotentHint: true },
     run: (a) => updatePlace(a),
   },
@@ -267,19 +271,26 @@ const tools: Tool[] = [
   {
     name: "share_post",
     description:
-      "Put a post into a trip's inbox, as the app's share button does: the server reads it, picks out the places with a model, finds each on the map with its business ids, and adds them as saved places with the post as a page. Answers at once; list_shares shows how it went. To add places yourself instead, use read_post, find_place and add_places.",
-    inputSchema: object({ trip: str("The trip id."), url: str("The post's https link."), text: str("Text from the post, for example read off a screenshot.") }, ["trip"]),
-    run: (a) => addShare({ id: OWNER, owner: true }, a.trip, { url: a.url, text: a.text }),
+      "Put a post into the inbox, as the app's share button does: the server reads it, picks out the places with a model, finds each on the map with its business ids, and adds them to the saved places with the post as a page. Answers at once; list_shares shows how it went. To add places yourself instead, use read_post, find_place and add_places.",
+    inputSchema: object({ url: str("The post's https link."), text: str("Text from the post, for example read off a screenshot.") }),
+    run: (a) => addShare(OWNER_VIEWER, { url: a.url, text: a.text }),
   },
   {
     name: "list_shares",
-    description: "A trip's inbox, newest first: each shared post with its status (waiting, done, failed), the saved places it added, and why any place was skipped or the share failed.",
-    inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
+    description: "The inbox, newest first: each shared post with its status (waiting, reading, done, failed), the saved places it added, and why any place was skipped or the share failed.",
+    inputSchema: object(),
     annotations: { readOnlyHint: true },
-    run: (a) => {
+    run: () => {
       resume()
-      return { shares: listShares(String(a.trip)) }
+      return { shares: listShares(OWNER_VIEWER) }
     },
+  },
+  {
+    name: "list_saved",
+    description: "The saved places (收藏) in every country, newest first, or nearest first from near. Each has its country; get_trip shows the ones in the trip's country too.",
+    inputSchema: object({ near: { ...point, description: "Sort by distance from this point." } }),
+    annotations: { readOnlyHint: true },
+    run: (a) => ({ places: listSaved(OWNER_VIEWER, nearOf(a.near)) }),
   },
   {
     name: "delete_places",

@@ -11,6 +11,7 @@ const place = (
 ): Place => ({
   id,
   tripId: "t",
+  country: "jp",
   day,
   position,
   time: null,
