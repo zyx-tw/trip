@@ -5,7 +5,8 @@ import { type Gate, GateError, createGate } from "./gate"
 
 const SESSION_COOKIE = "trip_session"
 /** Where to go after signing in: only the app's sign-in page asks, so only it may be named. */
-const NEXT_COOKIE = "trip_next"
+// __Host-: no sibling zyx.tw site can set or shadow it, as with the gate's state cookie.
+const NEXT_COOKIE = "__Host-trip_next"
 const APP_LINK = "/app/link"
 /**
  * Where the one-time code goes. iOS hands this address only to an app that trip.zyx.tw names
@@ -131,7 +132,7 @@ export async function finishSignIn(req: Request): Promise<Response> {
     )
     .run(sha256(token).toString("hex"), grant.sid, grant.user.id, now, expires)
   const next = readCookie(req.headers.get("cookie"), NEXT_COOKIE)
-  const location = next && next.startsWith(`${APP_LINK}?`) ? next : "/"
+  const location = next && NEXT.test(next) ? next : "/"
   const headers = new Headers({ location, "cache-control": "no-store" })
   headers.append(
     "set-cookie",
@@ -159,7 +160,9 @@ export function signOut(cookieHeader: string | null): Response {
 }
 
 const nextCookie = (value: string, maxAge: number) =>
-  `${NEXT_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config().origin.startsWith("https:") ? "; Secure" : ""}`
+  `${NEXT_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+/** The only place a sign-in may return to besides the home page. */
+const NEXT = /^\/app\/link\?challenge=[A-Za-z0-9_-]{43}$/
 
 /** One-time codes for the zyx app, by hash. A restart drops them; the app asks again. */
 type Code = {
@@ -191,10 +194,12 @@ export async function appLink(req: Request): Promise<Response> {
   const hash =
     token && token.length <= 128 ? sha256(token).toString("hex") : null
   const who = hash ? await login(hash, "web") : null
-  if (!who || !hash) return startAppSignIn(challenge)
-  if (req.method === "GET") return confirmPage(challenge)
-  if (req.headers.get("origin") !== config().origin)
+  // Only the button's POST mints a code; GET and HEAD show the button.
+  const minting = req.method === "POST"
+  if (minting && req.headers.get("origin") !== config().origin)
     return new Response(null, { status: 403 })
+  if (!who || !hash) return startAppSignIn(challenge)
+  if (!minting) return confirmPage(challenge)
   // Read again: a sign-out may have landed while auth.zyx.tw was asked.
   const row = db()
     .prepare("select sid, expires_at from logins where token_hash = ?")

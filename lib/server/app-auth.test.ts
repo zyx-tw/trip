@@ -67,13 +67,13 @@ test("the page sends a signed-out person to sign in, and back here after", async
     `${config().authOrigin}/authorize?app=trip`
   )
   expect(res.headers.get("set-cookie")).toContain(
-    `trip_next=/app/link?challenge=${challenge}`
+    `__Host-trip_next=/app/link?challenge=${challenge}`
   )
 })
 
 test("a sign-in started on the page forgets an unfinished app sign-in", () => {
   expect(startSignIn().headers.get("set-cookie")).toContain(
-    "trip_next=; Path=/"
+    "__Host-trip_next=; Path=/"
   )
 })
 
@@ -91,6 +91,7 @@ test("after a rollback an app token is still no cookie: it lives in its own tabl
 test("the page takes only a PKCE challenge, and only its own form", async () => {
   expect((await page("GET", signedIn, "short")).status).toBe(400)
   expect((await page("GET", signedIn)).status).toBe(200)
+  expect((await page("HEAD", { ...signedIn, origin })).status).toBe(200)
   expect((await page("POST", signedIn)).status).toBe(403)
   expect(
     (await page("POST", { ...signedIn, origin: "https://evil.example" })).status
