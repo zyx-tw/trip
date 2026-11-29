@@ -5,7 +5,7 @@ import { detailLines, findArea, findPlace, placeDetails, readPost } from "./look
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
-import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, tripArea, tripCountry, updatePlace } from "./trips"
+import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, tripCountry, updatePlace } from "./trips"
 
 // MCP over streamable HTTP, without sessions or streams: each POST carries one
 // JSON-RPC message and gets one JSON answer.
@@ -150,10 +150,8 @@ const tools: Tool[] = [
     annotations: { idempotentHint: true },
     run: async (a) => {
       // The area's box comes from the map before anything is written.
-      // A new country looks the trip's area up again there, so the box never stays in the old one.
       // Anything but a string goes on to saveTrip, which refuses it.
-      const given = typeof a.area === "string" ? a.area.trim() : a.area
-      const area = given ?? (a.country !== undefined ? tripArea(a.id) || undefined : undefined)
+      const area = typeof a.area === "string" ? a.area.trim() : a.area
       const country = typeof a.country === "string" ? a.country.trim().toLowerCase() : tripCountry(a.id)
       const area_box =
         typeof area === "string" && area && country && country in COUNTRIES ? await findArea(area, country) : undefined

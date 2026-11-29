@@ -51,11 +51,6 @@ export function tripCountry(id: unknown): string | undefined {
   return row?.country
 }
 
-export function tripArea(id: unknown): string | undefined {
-  const row = db().prepare("select area from trips where id = ?").get(String(id)) as { area: string } | undefined
-  return row?.area
-}
-
 /** An area box as the MCP layer looked it up: 4 finite numbers, south below north, west of east (no box crosses 180°). */
 function box(value: unknown): Trip["areaBox"] {
   if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === "number" && Number.isFinite(n)))
@@ -302,6 +297,9 @@ export function saveTrip(input: Row): Trip {
       "id must be 2 to 48 lower-case letters, digits or dashes, for example 2027-tokyo"
     )
   const existing = db().prepare("select * from trips where id = ?").get(id)
+  // A rename that would fail is refused before anything else is written.
+  const newId = text(input.new_id, "new_id", 48)
+  if (newId !== undefined && newId !== id) checkNewId(newId)
   const title = text(input.title, "title", 80)
   const country = text(input.country, "country", 2)?.toLowerCase()
   if (country !== undefined && !(country in COUNTRIES))
@@ -332,6 +330,8 @@ export function saveTrip(input: Row): Trip {
       .run(id, title, country, startDate ?? "", endDate ?? "", note ?? "", area ?? "", areaBox ? JSON.stringify(areaBox) : null, now, now)
   } else {
     const t = toTrip(existing)
+    if (country && country !== t.country && t.area && area === undefined && !(startDate || endDate))
+      throw new InputError("this trip covers an area: give the area again with the new country, so its box is found there")
     if ((startDate || endDate) && area) throw new InputError("a trip has dates or an area, not both")
     // Dates or an area, never both: giving one to a trip that has the other replaces it.
     const toArea = Boolean(area)
@@ -378,20 +378,23 @@ export function saveTrip(input: Row): Trip {
       throw error
     }
   }
-  const newId = text(input.new_id, "new_id", 48)
   if (newId !== undefined && newId !== id) return renameTrip(id, newId)
   changed(id)
   return requireTrip(id)
 }
 
 /** Moves a trip and its places to a new id, which is also the page address. */
-function renameTrip(id: string, newId: string): Trip {
+function checkNewId(newId: string) {
   if (!SLUG.test(newId))
     throw new InputError(
       "new_id must be 2 to 48 lower-case letters, digits or dashes, for example 2027-tokyo"
     )
   if (db().prepare("select 1 from trips where id = ?").get(newId))
     throw new InputError(`a trip ${newId} already exists`)
+}
+
+function renameTrip(id: string, newId: string): Trip {
+  checkNewId(newId)
   const d = db()
   d.exec("begin")
   try {

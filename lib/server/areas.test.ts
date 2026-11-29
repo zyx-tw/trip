@@ -54,6 +54,13 @@ test("a trip has dates or an area, and one replaces the other", () => {
   expect(back.areaBox).toEqual(HSINCHU)
   // The planned place lost its day and went back to the saved places, inside the box.
   expect(trips.getTrip("hsinchu")!.places.find((p) => p.name === "planned")?.day).toBeNull()
+  // A failed rename writes nothing.
+  trips.saveTrip({ id: "taken", title: "x", country: "tw", start_date: "2027-05-01", end_date: "2027-05-02" })
+  expect(() => trips.saveTrip({ id: "hsinchu", start_date: "2027-04-01", end_date: "2027-04-02", new_id: "taken" })).toThrow(/exists/)
+  expect(trips.getTrip("hsinchu")!.startDate).toBe("")
+  // A new country needs the area again.
+  expect(() => trips.saveTrip({ id: "hsinchu", country: "jp" })).toThrow(/area again/)
+  trips.deleteTrip("taken")
   // Bun runs every test file against one database: leave no trip behind for the others.
   trips.deleteTrip("hsinchu")
 })
