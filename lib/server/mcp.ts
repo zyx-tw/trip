@@ -151,9 +151,12 @@ const tools: Tool[] = [
     run: async (a) => {
       // The area's box comes from the map before anything is written.
       // A new country looks the trip's area up again there, so the box never stays in the old one.
-      const given = typeof a.area === "string" ? a.area.trim() : undefined
+      // Anything but a string goes on to saveTrip, which refuses it.
+      const given = typeof a.area === "string" ? a.area.trim() : a.area
       const area = given ?? (a.country !== undefined ? tripArea(a.id) || undefined : undefined)
-      const area_box = area ? await findArea(area, String(a.country ?? tripCountry(a.id) ?? "jp")) : undefined
+      const country = typeof a.country === "string" ? a.country.trim().toLowerCase() : tripCountry(a.id)
+      const area_box =
+        typeof area === "string" && area && country && country in COUNTRIES ? await findArea(area, country) : undefined
       return saveTrip({ ...a, area, area_box })
     },
   },

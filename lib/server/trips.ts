@@ -56,12 +56,12 @@ export function tripArea(id: unknown): string | undefined {
   return row?.area
 }
 
-/** An area box as the MCP layer looked it up: 4 finite numbers, south below north. */
+/** An area box as the MCP layer looked it up: 4 finite numbers, south below north, west of east (no box crosses 180°). */
 function box(value: unknown): Trip["areaBox"] {
   if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === "number" && Number.isFinite(n)))
     throw new InputError("area_box must be [south, west, north, east]")
   const [s, w, n, e] = value as number[]
-  if (s > n || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e) > 180)
+  if (s > n || w > e || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e) > 180)
     throw new InputError("area_box must be [south, west, north, east]")
   return [s, w, n, e]
 }
