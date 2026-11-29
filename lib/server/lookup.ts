@@ -1,4 +1,6 @@
-import { SignJWT, importPKCS8 } from "jose"
+import { createPrivateKey } from "node:crypto"
+
+import { SignJWT } from "jose"
 
 import { config } from "./config"
 import { meters } from "./routing"
@@ -278,7 +280,8 @@ const apple = globalThis as unknown as { tripAppleToken?: { value: string; until
 async function appleToken(c: { teamId: string; keyId: string; key: string }, get: typeof fetch): Promise<string> {
   const held = apple.tripAppleToken
   if (held && held.until > Date.now()) return held.value
-  const key = await importPKCS8(`-----BEGIN PRIVATE KEY-----\n${c.key}\n-----END PRIVATE KEY-----`, "ES256")
+  // The .p8 body is base64 DER in PKCS #8.
+  const key = createPrivateKey({ key: Buffer.from(c.key, "base64"), format: "der", type: "pkcs8" })
   const jwt = await new SignJWT({}).setProtectedHeader({ alg: "ES256", kid: c.keyId, typ: "JWT" }).setIssuer(c.teamId).setIssuedAt().setExpirationTime("10m").sign(key)
   const res = await get("https://maps-api.apple.com/v1/token", { headers: { authorization: `Bearer ${jwt}` }, signal: AbortSignal.timeout(10_000) })
   if (!res.ok) throw new Error(`Apple Maps answered ${res.status}`)
