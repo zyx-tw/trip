@@ -242,7 +242,7 @@ async function fromMap(name: string, countryCode: string, get: typeof fetch): Pr
   }))
 }
 
-const LANGUAGE: Record<string, string> = { jp: "ja" }
+const LANGUAGE: Record<string, string> = { jp: "ja", tw: "zh-TW" }
 
 async function fromGoogle(name: string, countryCode: string, near: Near | undefined, key: string, get: typeof fetch): Promise<Found[]> {
   const res = await get("https://places.googleapis.com/v1/places:searchText", {
@@ -434,4 +434,35 @@ export function detailLines(d: Details): string[] {
     d.hours ? `- **營業**：${d.hours}` : "",
     d.rating !== null ? `- **評分**：Google ${d.rating.toFixed(1)}（${d.ratings.toLocaleString("en-US")} 則）` : "",
   ].filter(Boolean)
+}
+
+export type Box = [south: number, west: number, north: number, east: number]
+
+/** The map box of an area by its name, for example Hsinchu City, from Google's view of it. */
+export async function findArea(raw: unknown, countryCode: string, get: typeof fetch = fetch): Promise<Box> {
+  const name = typeof raw === "string" ? raw.trim().slice(0, 100) : ""
+  if (!name) throw new InputError("area is the name of a city or region, for example Hsinchu City")
+  const key = config().googlePlacesKey
+  if (!key) throw new InputError("the server has no Google Places key to find the area")
+  type Answer = {
+    places?: { viewport?: { low: { latitude: number; longitude: number }; high: { latitude: number; longitude: number } } }[]
+  }
+  let body: Answer
+  try {
+    const res = await get("https://places.googleapis.com/v1/places:searchText", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key, "x-goog-fieldmask": "places.viewport" },
+      body: JSON.stringify({ textQuery: name, languageCode: LANGUAGE[countryCode] ?? "en", regionCode: countryCode.toUpperCase(), pageSize: 1 }),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) throw new InputError(`Google answered ${res.status} when looking up the area`)
+    body = (await res.json()) as Answer
+  } catch (error) {
+    // A timeout or a broken answer is the map's fault, not a server error: say so and let the caller retry.
+    if (error instanceof InputError) throw error
+    throw new InputError("could not reach Google to look up the area; try again")
+  }
+  const v = body.places?.[0]?.viewport
+  if (!v) throw new InputError(`no area named ${name} on the map`)
+  return [v.low.latitude, v.low.longitude, v.high.latitude, v.high.longitude]
 }

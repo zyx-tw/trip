@@ -41,7 +41,25 @@ const toTrip = (r: Row): Trip => ({
   startDate: String(r.start_date),
   endDate: String(r.end_date),
   note: String(r.note),
+  area: String(r.area ?? ""),
+  areaBox: r.area_box ? (JSON.parse(String(r.area_box)) as Trip["areaBox"]) : null,
 })
+
+/** The country of a trip, or undefined while it does not exist. */
+export function tripCountry(id: unknown): string | undefined {
+  const row = db().prepare("select country from trips where id = ?").get(String(id)) as { country: string } | undefined
+  return row?.country
+}
+
+/** An area box as the MCP layer looked it up: 4 finite numbers, south below north, west of east (no box crosses 180°). */
+function box(value: unknown): Trip["areaBox"] {
+  if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === "number" && Number.isFinite(n)))
+    throw new InputError("area_box must be [south, west, north, east]")
+  const [s, w, n, e] = value as number[]
+  if (s > n || w > e || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e) > 180)
+    throw new InputError("area_box must be [south, west, north, east]")
+  return [s, w, n, e]
+}
 
 /** Everyone who signed in here, by id: the names to show for attendees and members. */
 const names = () =>
@@ -235,10 +253,18 @@ export function getTrip(id: string, who: Viewer = OWNER_VIEWER): TripWithPlaces 
     .prepare("select * from places where trip_id = ? order by day, position, created_at")
     .all(id)
     .map((r) => toPlace(r, people))
-  const saved = db()
-    .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by position, created_at")
-    .all(who.id, trip.country)
-    .map((r) => toPlace(r, people))
+  const [s, w, n, e] = trip.areaBox ?? [0, 0, 0, 0]
+  const saved = (
+    trip.areaBox
+      ? db()
+        .prepare(
+          "select * from places where trip_id is null and user_id = ? and lat between ? and ? and lng between ? and ? order by position, created_at"
+        )
+        .all(who.id, s, n, w, e)
+    : db()
+        .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by position, created_at")
+        .all(who.id, trip.country)
+  ).map((r) => toPlace(r, people))
   return { ...trip, members: members(id), places: [...planned, ...saved] }
 }
 
@@ -271,6 +297,9 @@ export function saveTrip(input: Row): Trip {
       "id must be 2 to 48 lower-case letters, digits or dashes, for example 2027-tokyo"
     )
   const existing = db().prepare("select * from trips where id = ?").get(id)
+  // A rename that would fail is refused before anything else is written.
+  const newId = text(input.new_id, "new_id", 48)
+  if (newId !== undefined && newId !== id) checkNewId(newId)
   const title = text(input.title, "title", 80)
   const country = text(input.country, "country", 2)?.toLowerCase()
   if (country !== undefined && !(country in COUNTRIES))
@@ -280,41 +309,61 @@ export function saveTrip(input: Row): Trip {
   const startDate = date(input.start_date, "start_date")
   const endDate = date(input.end_date, "end_date")
   const note = text(input.note, "note", 2000)
+  const area = text(input.area, "area", 100)
+  // The box comes with the name: the MCP layer looks it up on the map first.
+  const areaBox = area ? box(input.area_box) : area === "" ? null : undefined
   const now = Date.now()
   if (!existing) {
-    if (!title || !country || !startDate || !endDate)
+    if (!title || !country || (!startDate && !area))
       throw new InputError(
-        "a new trip needs title, country, start_date and end_date"
+        "a new trip needs title, country, and start_date and end_date, or an area"
       )
-    if (endDate < startDate)
+    if (!startDate !== !endDate)
+      throw new InputError("give both start_date and end_date, or neither for an area trip")
+    if (startDate && area) throw new InputError("a trip has dates or an area, not both")
+    if (endDate && startDate && endDate < startDate)
       throw new InputError("end_date is before start_date")
     db()
       .prepare(
-        "insert into trips (id, title, country, start_date, end_date, note, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)"
+        "insert into trips (id, title, country, start_date, end_date, note, area, area_box, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .run(id, title, country, startDate, endDate, note ?? "", now, now)
+      .run(id, title, country, startDate ?? "", endDate ?? "", note ?? "", area ?? "", areaBox ? JSON.stringify(areaBox) : null, now, now)
   } else {
     const t = toTrip(existing)
+    if (country && country !== t.country && t.area && area === undefined && !(startDate || endDate))
+      throw new InputError("this trip covers an area: give the area again with the new country, so its box is found there")
+    if ((startDate || endDate) && area) throw new InputError("a trip has dates or an area, not both")
+    // Dates or an area, never both: giving one to a trip that has the other replaces it.
+    const toArea = Boolean(area)
+    const toDates = Boolean(startDate || endDate)
     const next = {
       title: title || t.title,
       country: country ?? t.country,
-      startDate: startDate ?? t.startDate,
-      endDate: endDate ?? t.endDate,
+      startDate: toArea ? "" : (startDate ?? t.startDate),
+      endDate: toArea ? "" : (endDate ?? t.endDate),
       note: note ?? t.note,
+      area: toDates ? "" : (area ?? t.area),
+      areaBox: toDates ? null : areaBox === undefined ? t.areaBox : areaBox,
     }
+    if (!next.startDate !== !next.endDate)
+      throw new InputError("give both start_date and end_date, or neither for an area trip")
     if (next.endDate < next.startDate)
       throw new InputError("end_date is before start_date")
+    if (!next.startDate && !next.area)
+      throw new InputError("a trip with no dates needs an area")
     const d = db()
     d.exec("begin")
     try {
       d.prepare(
-        "update trips set title = ?, country = ?, start_date = ?, end_date = ?, note = ?, updated_at = ? where id = ?"
+        "update trips set title = ?, country = ?, start_date = ?, end_date = ?, note = ?, area = ?, area_box = ?, updated_at = ? where id = ?"
       ).run(
         next.title,
         next.country,
         next.startDate,
         next.endDate,
         next.note,
+        next.area,
+        next.areaBox ? JSON.stringify(next.areaBox) : null,
         now,
         id
       )
@@ -329,25 +378,28 @@ export function saveTrip(input: Row): Trip {
       throw error
     }
   }
-  const newId = text(input.new_id, "new_id", 48)
   if (newId !== undefined && newId !== id) return renameTrip(id, newId)
   changed(id)
   return requireTrip(id)
 }
 
 /** Moves a trip and its places to a new id, which is also the page address. */
-function renameTrip(id: string, newId: string): Trip {
+function checkNewId(newId: string) {
   if (!SLUG.test(newId))
     throw new InputError(
       "new_id must be 2 to 48 lower-case letters, digits or dashes, for example 2027-tokyo"
     )
   if (db().prepare("select 1 from trips where id = ?").get(newId))
     throw new InputError(`a trip ${newId} already exists`)
+}
+
+function renameTrip(id: string, newId: string): Trip {
+  checkNewId(newId)
   const d = db()
   d.exec("begin")
   try {
     d.prepare(
-      "insert into trips (id, title, country, start_date, end_date, note, created_at, updated_at) select ?, title, country, start_date, end_date, note, created_at, ? from trips where id = ?"
+      "insert into trips (id, title, country, start_date, end_date, note, area, area_box, created_at, updated_at) select ?, title, country, start_date, end_date, note, area, area_box, created_at, ? from trips where id = ?"
     ).run(newId, Date.now(), id)
     d.prepare("update places set trip_id = ? where trip_id = ?").run(newId, id)
     d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(newId, id)
@@ -370,6 +422,8 @@ export function deleteTrip(id: unknown) {
 }
 
 function checkDay(trip: Trip, day: string | null) {
+  if (day && !trip.startDate)
+    throw new InputError(`${trip.title} covers an area, not dates: save the place without a trip instead`)
   if (day && (day < trip.startDate || day > trip.endDate))
     throw new InputError(
       `day ${day} is outside the trip, ${trip.startDate} to ${trip.endDate}`

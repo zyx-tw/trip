@@ -22,7 +22,7 @@ export default async function Page() {
             >
               <span>{trip.title}</span>
               <span className="text-caption text-muted-foreground">
-                {formatRange(trip.startDate, trip.endDate)}
+                {formatRange(trip.startDate, trip.endDate) || trip.area}
               </span>
             </Link>
           </li>

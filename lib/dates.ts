@@ -7,6 +7,7 @@ export function formatDay(day: string) {
 }
 
 export function formatRange(start: string, end: string) {
+  if (!start || !end) return ""
   const s = new Date(`${start}T00:00:00Z`)
   const e = new Date(`${end}T00:00:00Z`)
   const year = s.getUTCFullYear()

@@ -51,8 +51,11 @@ export function TripMap({
   selected,
   onSelect,
   padding,
+  area,
 }: {
   pins: Pin[]
+  /** An area trip's box, south, west, north, east: where the map opens before any pin. */
+  area?: [number, number, number, number] | null
   lines: Line[]
   /** Pixels of the map hidden under the panel on each side. */
   padding: maplibregl.PaddingOptions
@@ -81,8 +84,9 @@ export function TripMap({
     const m = new maplibregl.Map({
       container: box.current,
       style,
-      center: [139.77, 35.68],
-      zoom: 10,
+      ...(area
+        ? { bounds: [[area[1], area[0]], [area[3], area[2]]] as [[number, number], [number, number]] }
+        : { center: [139.77, 35.68] as [number, number], zoom: 10 }),
       attributionControl: {
         compact: true,
         customAttribution: [

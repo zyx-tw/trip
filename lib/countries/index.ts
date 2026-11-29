@@ -1,5 +1,6 @@
 import type { Place } from "../types"
 import { jp } from "./jp"
+import { tw } from "./tw"
 
 export type MapLink = { label: string; url: string }
 
@@ -16,7 +17,7 @@ export type Country = {
   placeLinks: (place: Place) => MapLink[]
 }
 
-export const COUNTRIES: Record<string, Country> = { jp }
+export const COUNTRIES: Record<string, Country> = { jp, tw }
 
 export function country(code: string): Country {
   return Object.hasOwn(COUNTRIES, code) ? COUNTRIES[code] : jp

@@ -1,11 +1,11 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
 import { addShare, listShares, resume } from "./inbox"
-import { detailLines, findPlace, placeDetails, readPost } from "./lookup"
+import { detailLines, findArea, findPlace, placeDetails, readPost } from "./lookup"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
-import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, updatePlace } from "./trips"
+import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, tripCountry, updatePlace } from "./trips"
 
 // MCP over streamable HTTP, without sessions or streams: each POST carries one
 // JSON-RPC message and gets one JSON answer.
@@ -133,7 +133,7 @@ const tools: Tool[] = [
   },
   {
     name: "save_trip",
-    description: `Create a trip, or change the fields given on an existing one. A new trip needs every field but note. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
+    description: `Create a trip, or change the fields given on an existing one. A new trip needs title, country, and either both dates or an area. An area trip, such as a home city, has no dates: it shows the saved places inside the area, and the iPhone app opens it when the person is there. A trip has dates or an area, not both: giving one to a trip that has the other replaces it. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
     inputSchema: object(
       {
         id: str("Lower-case letters, digits and dashes; it becomes the page address, for example 2027-tokyo."),
@@ -142,12 +142,21 @@ const tools: Tool[] = [
         start_date: date("First day, YYYY-MM-DD."),
         end_date: date("Last day, YYYY-MM-DD."),
         note: str("Anything about the whole trip."),
+        area: str("The city or region the trip covers, as on a map, for example 新竹市 or 台北市; its saved places are those inside. An empty string removes it."),
         new_id: str("A new id for an existing trip; its page moves to the new address and the old one stops working."),
       },
       ["id"],
     ),
     annotations: { idempotentHint: true },
-    run: (a) => saveTrip(a),
+    run: async (a) => {
+      // The area's box comes from the map before anything is written.
+      // Anything but a string goes on to saveTrip, which refuses it.
+      const area = typeof a.area === "string" ? a.area.trim() : a.area
+      const country = typeof a.country === "string" ? a.country.trim().toLowerCase() : tripCountry(a.id)
+      const area_box =
+        typeof area === "string" && area && country && country in COUNTRIES ? await findArea(area, country) : undefined
+      return saveTrip({ ...a, area, area_box })
+    },
   },
   {
     name: "list_people",
