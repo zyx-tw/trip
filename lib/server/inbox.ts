@@ -7,6 +7,7 @@ import type { Viewer } from "./auth"
 import { config } from "./config"
 import { db } from "./db"
 import { emit, saved } from "./events"
+import { MAX_MAP_PLACES, type MapPlace, mapLinks, readMapLink } from "./gmaps"
 import { type Details, type Found, detailLines, findPlace, isAddress, placeDetails, readPost } from "./lookup"
 import { WIDTHS, photo } from "./photos"
 import { meters } from "./routing"
@@ -65,14 +66,20 @@ const Picked = z.object({
           ),
         category: z.enum(CATEGORIES),
         note: z.string().describe("Why go and what to order, from the text."),
+        from_map: z
+          .string()
+          .describe(
+            "The tag of the linked map place it is, for example m3; empty when it is not one."
+          ),
       })
     )
-    .max(10),
+    .max(MAX_MAP_PLACES),
 })
 
 const SYSTEM = `You read a social media post that someone saved to their travel collection, and list the places in it worth visiting: shops, restaurants, cafes, sights, hotels.
 
 - Only places the post names. Do not add places from your own knowledge.
+- The post may end with the places of a Google Maps list or place it links to, each with a tag like [m3]. The post names those too: list each one that fits the rules below, with its tag in from_map.
 - A place must be specific enough to find on a map: a business or a landmark, not an area or a city.
 - name: as written in the country, for example the Japanese name in Japan; the post often gives it in brackets or after a pin.
 - note: in Traditional Chinese (Taiwan usage), in a plain written register, from what the post says: why go, what to order, how to get there. Leave out opening hours and ratings: the server adds them from the map. Format: one paragraph or one "- " bullet per line, **bold** for a short label, dates as M/D and times as H:MM. At most 4 lines. Empty when the post says nothing more.
@@ -280,7 +287,7 @@ const PAGE_LABEL: [RegExp, string][] = [
 export async function pickPlaces(ai: Anthropic, body: string, model = "claude-opus-5-5") {
   const res = await ai.beta.messages.parse({
     model,
-    max_tokens: 4000,
+    max_tokens: 8000,
     ...(model.startsWith("claude-haiku")
       ? {}
       : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
@@ -329,7 +336,24 @@ async function read(id: string, ids: string[]): Promise<string[]> {
     } else page = { label: "原文", url: share.url }
   }
   if (share.text) parts.push(share.text)
-  const body = parts.filter(Boolean).join("\n\n").slice(0, MAX_TEXT)
+  const text = parts.filter(Boolean).join("\n\n").slice(0, MAX_TEXT)
+  // A shared Google Maps list often holds every place a post shows; it comes after the post, tagged for the model.
+  const pins = new Map<string, MapPlace>()
+  const lists: string[] = []
+  for (const link of mapLinks(text)) {
+    const found = await readMapLink(link).catch(() => null)
+    if (!found) continue
+    const lines: string[] = []
+    for (const pin of found.places) {
+      if (pins.size >= MAX_MAP_PLACES) break
+      const tag = `m${pins.size + 1}`
+      pins.set(tag, pin)
+      lines.push(`- [${tag}] ${pin.name}${pin.address ? `, ${pin.address}` : ""}${pin.note ? ` (note: ${pin.note})` : ""}`)
+    }
+    if (lines.length)
+      lists.push(`Google Maps ${found.places.length > 1 ? "list" : "place"} linked in the post${found.title ? `, "${found.title}"` : ""}:\n${lines.join("\n")}`)
+  }
+  const body = [text, ...lists].filter(Boolean).join("\n\n")
   if (!body) throw new InputError("the post has no text to read")
 
   const res = await pickPlaces(ai, body)
@@ -345,7 +369,8 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       skipped.push(`${p.name}: no country`)
       continue
     }
-    const found = await locate(p.name, p.address, p.area, code)
+    const pin = pins.get(p.from_map.replace(/[[\]]/g, "").trim())
+    const found = pin ? await locateAt(p.name, pin, code) : await locate(p.name, p.address, p.area, code)
     if (!found) {
       skipped.push(`${p.name}: not found on the map`)
       continue
@@ -411,6 +436,17 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       kept.flatMap((u) => WIDTHS.map((w) => photo(u, w).catch(() => null)))
     )
   return skipped
+}
+
+/** A place from a linked map: the business near its pin, else the pin itself. */
+async function locateAt(name: string, pin: MapPlace, countryCode: string): Promise<Found> {
+  // The map's own name first: the model may have rewritten it in the country's language.
+  for (const query of new Set([pin.name, name])) {
+    const { places } = await findPlace(query.slice(0, 200), countryCode, pin)
+    const hit = places.find((f) => meters(f, pin) <= 300)
+    if (hit) return hit
+  }
+  return { name: pin.name, address: pin.address, lat: pin.lat, lng: pin.lng, sources: [] }
 }
 
 /**
