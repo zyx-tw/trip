@@ -1,12 +1,14 @@
 import { canSee, signedIn } from "@/lib/server/auth"
-import { subscribe } from "@/lib/server/events"
+import { saved, subscribe } from "@/lib/server/events"
+import { getTrip } from "@/lib/server/trips"
 
 // Server-sent events: "change" each time the trip is written, so the page refetches.
 export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/events">) {
   const who = await signedIn(req.headers.get("cookie"))
   if (!who) return new Response(null, { status: 401 })
   const { id } = await ctx.params
-  if (!canSee(who, id)) return new Response(null, { status: 404 })
+  // A real trip only: an id shaped like another topic never subscribes to it.
+  if (!canSee(who, id) || !getTrip(id, who)) return new Response(null, { status: 404 })
   const encoder = new TextEncoder()
   let stop = () => {}
   const stream = new ReadableStream({
@@ -21,7 +23,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/event
       }
       send(": open\n\n")
       const off = subscribe((tripId) => {
-        if (tripId !== id) return
+        if (tripId !== id && tripId !== saved(who.id)) return
         // Membership can end while the stream is open; then the stream ends too.
         if (!canSee(who, id)) return end()
         send("event: change\ndata: {}\n\n")

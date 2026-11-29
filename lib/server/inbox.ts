@@ -2,15 +2,14 @@ import Anthropic from "@anthropic-ai/sdk"
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod"
 import { z } from "zod"
 
-import { country } from "../countries"
-import { CATEGORIES } from "../types"
+import { CATEGORIES, type Place } from "../types"
 import type { Viewer } from "./auth"
 import { config } from "./config"
 import { db } from "./db"
-import { emit } from "./events"
+import { emit, saved } from "./events"
 import { type Found, findPlace, isAddress, readPost } from "./lookup"
 import { meters } from "./routing"
-import { InputError, addPlaces, getTrip } from "./trips"
+import { InputError, addPlaces, getTrip, listSaved, listTrips } from "./trips"
 
 // The inbox: someone shares a post, it waits here, and the server turns it into
 // saved places. Code does what it can (reading the post, finding coordinates and
@@ -52,6 +51,11 @@ const Picked = z.object({
         address: z
           .string()
           .describe("The street address when the text gives one, else empty."),
+        country: z
+          .string()
+          .describe(
+            "The country the place is in, as a lower-case ISO 3166-1 alpha-2 code, for example jp, tw or kr."
+          ),
         category: z.enum(CATEGORIES),
         note: z.string().describe("Why go and what to order, from the text."),
       })
@@ -59,7 +63,7 @@ const Picked = z.object({
     .max(10),
 })
 
-const SYSTEM = `You read a social media post that someone shared to their trip planner, and list the places in it worth visiting: shops, restaurants, cafes, sights, hotels.
+const SYSTEM = `You read a social media post that someone saved to their travel collection, and list the places in it worth visiting: shops, restaurants, cafes, sights, hotels.
 
 - Only places the post names. Do not add places from your own knowledge.
 - A place must be specific enough to find on a map: a business or a landmark, not an area or a city.
@@ -107,13 +111,13 @@ const toShare = (r: Row): Share => ({
   created_at: r.created_at,
 })
 
-/** The trip's shares, newest first. */
-export function listShares(tripId: string): Share[] {
+/** The person's shares, newest first. */
+export function listShares(who: Viewer): Share[] {
   const rows = db()
     .prepare(
-      "select s.id, s.url, s.text, s.status, s.error, s.places, u.name as by, s.created_at from shares s join users u on u.id = s.user_id where s.trip_id = ? order by s.created_at desc limit 100"
+      "select s.id, s.url, s.text, s.status, s.error, s.places, u.name as by, s.created_at from shares s join users u on u.id = s.user_id where s.user_id = ? order by s.created_at desc limit 100"
     )
-    .all(tripId) as Row[]
+    .all(who.id) as Row[]
   return rows.map(toShare)
 }
 
@@ -130,14 +134,11 @@ function setStatus(
     .run(status, error.slice(0, 500), JSON.stringify(places), Date.now(), id)
 }
 
-/** A link or text, or both, into the trip's inbox. Reading it happens after this returns. */
+/** A link or text, or both, into the person's inbox. Reading it happens after this returns. */
 export function addShare(
   who: Viewer,
-  tripId: unknown,
   raw: { url?: unknown; text?: unknown }
 ): Share {
-  if (typeof tripId !== "string" || !getTrip(tripId))
-    throw new InputError(`no trip "${String(tripId)}"`)
   const url = typeof raw.url === "string" ? raw.url.trim() : ""
   const text =
     typeof raw.text === "string" ? raw.text.trim().slice(0, MAX_TEXT) : ""
@@ -162,10 +163,10 @@ export function addShare(
   const id = crypto.randomUUID()
   const now = Date.now()
   d.prepare(
-    "insert into shares (id, trip_id, user_id, url, text, status, created_at, updated_at) values (?, ?, ?, ?, ?, 'waiting', ?, ?)"
-  ).run(id, tripId, who.id, url, text, now, now)
-  emit(tripId)
-  void work(id, tripId)
+    "insert into shares (id, user_id, url, text, status, created_at, updated_at) values (?, ?, ?, ?, 'waiting', ?, ?)"
+  ).run(id, who.id, url, text, now, now)
+  emit(saved(who.id))
+  void work(id)
   resume()
   return shareOf(id)!
 }
@@ -188,17 +189,17 @@ export function resume() {
   ).run(Date.now(), cutoff, MAX_ATTEMPTS)
   const rows = d
     .prepare(
-      "select id, trip_id from shares where status in ('waiting', 'reading') and updated_at < ?"
+      "select id from shares where status in ('waiting', 'reading') and updated_at < ?"
     )
-    .all(cutoff) as { id: string; trip_id: string }[]
+    .all(cutoff) as { id: string }[]
   for (const r of rows) {
     if (reading.has(r.id)) continue
     d.prepare("update shares set status = 'waiting' where id = ?").run(r.id)
-    void work(r.id, r.trip_id)
+    void work(r.id)
   }
 }
 
-async function work(id: string, tripId: string) {
+async function work(id: string) {
   // Only one reader per share: the one that moves it from waiting to reading.
   const claimed = db()
     .prepare(
@@ -207,10 +208,11 @@ async function work(id: string, tripId: string) {
     .run(Date.now(), id)
   if (claimed.changes !== 1) return
   reading.add(id)
-  emit(tripId)
+  const by = ownerOf(id)
+  if (by) emit(saved(by.id))
   const ids: string[] = []
   try {
-    const skipped = await read(id, tripId, ids)
+    const skipped = await read(id, ids)
     setStatus(id, "done", skipped.join("; "), ids)
   } catch (error) {
     // Provider errors quote the upstream body; keep only the status.
@@ -232,7 +234,7 @@ async function work(id: string, tripId: string) {
   } finally {
     reading.delete(id)
   }
-  emit(tripOf(id) ?? tripId)
+  if (by) emit(saved(by.id))
 }
 
 /** The note without Markdown links, nested ones too. */
@@ -245,12 +247,21 @@ function unlink(note: string): string {
   return note
 }
 
-/** The trip a share belongs to now: a rename moves it, a delete removes it. */
-function tripOf(id: string): string | null {
+/** The person's saved places, and for the owner the places planned on trips; a member keeps their own copy. */
+function known(who: Viewer): Place[] {
+  if (!who.owner) return listSaved(who)
+  const planned = listTrips(who).flatMap(
+    (t) => getTrip(t.id, who)?.places.filter((p) => p.tripId) ?? []
+  )
+  return [...listSaved(who), ...planned]
+}
+
+/** Who a share belongs to now; null once the share is gone. */
+function ownerOf(id: string): Viewer | null {
   const row = db()
-    .prepare("select trip_id from shares where id = ?")
-    .get(id) as { trip_id: string } | undefined
-  return row?.trip_id ?? null
+    .prepare("select user_id from shares where id = ?")
+    .get(id) as { user_id: string } | undefined
+  return row ? { id: row.user_id, owner: row.user_id === "owner" } : null
 }
 
 const PAGE_LABEL: [RegExp, string][] = [
@@ -259,16 +270,11 @@ const PAGE_LABEL: [RegExp, string][] = [
 ]
 
 /** Adds the places it finds to ids as it goes, so a failure halfway still reports them. */
-async function read(
-  id: string,
-  tripId: string,
-  ids: string[]
-): Promise<string[]> {
+async function read(id: string, ids: string[]): Promise<string[]> {
   const share = db()
     .prepare("select url, text from shares where id = ?")
     .get(id) as { url: string; text: string } | undefined
-  const trip = getTrip(tripId)
-  if (!share || !trip) throw new InputError("the share or its trip is gone")
+  if (!share) throw new InputError("the share is gone")
   const ai = client()
   if (!ai) throw new InputError("no Claude API key on the server")
 
@@ -308,7 +314,7 @@ async function read(
     messages: [
       {
         role: "user",
-        content: `Trip: ${trip.title}, in ${country(trip.country).name}.\n\n<post>\n${body}\n</post>`,
+        content: `<post>\n${body}\n</post>`,
       },
     ],
   })
@@ -319,28 +325,36 @@ async function read(
 
   const skipped: string[] = []
   for (const p of picked) {
-    const found = await locate(p.name, p.address, trip.country)
+    const code = p.country.trim().toLowerCase()
+    if (!/^[a-z]{2}$/.test(code)) {
+      skipped.push(`${p.name}: no country`)
+      continue
+    }
+    const found = await locate(p.name, p.address, code)
     if (!found) {
       skipped.push(`${p.name}: not found on the map`)
       continue
     }
-    // The trip as it is now: renamed, deleted, or given the same place by another share meanwhile.
-    const now = tripOf(id)
-    if (!now) throw new InputError("the share or its trip is gone")
-    const dup = (getTrip(now)?.places ?? []).find(
+    // The places as they are now: another share may have saved the same place meanwhile.
+    const who = ownerOf(id)
+    if (!who) throw new InputError("the share is gone")
+    const dup = known(who).find(
       (q) =>
         (found.google_place_id && q.googlePlaceId === found.google_place_id) ||
         (found.apple_place_id && q.applePlaceId === found.apple_place_id) ||
         (q.name === p.name && meters(q, found) < 100)
     )
     if (dup) {
-      skipped.push(`${p.name}: already on the trip`)
+      skipped.push(`${p.name}: already saved or planned`)
       continue
     }
     let place
     try {
-      ;[place] = addPlaces(now, [
-        {
+      ;[place] = addPlaces(
+        null,
+        [
+          {
+          country: code,
           name: p.name.slice(0, 200),
           name_zh: p.name_zh === p.name ? "" : p.name_zh.slice(0, 200),
           category: p.category,
@@ -354,8 +368,10 @@ async function read(
           google_place_id: found.google_place_id ?? "",
           apple_place_id: found.apple_place_id ?? "",
           pages: page ? [page] : [],
-        },
-      ])
+          },
+        ],
+        who
+      )
     } catch (error) {
       if (!(error instanceof InputError)) throw error
       skipped.push(`${p.name}: ${error.message}`)

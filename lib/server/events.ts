@@ -5,6 +5,9 @@ import { EventEmitter } from "node:events"
 const g = globalThis as unknown as { tripEvents?: EventEmitter }
 const events = (g.tripEvents ??= new EventEmitter().setMaxListeners(0))
 
+/** The topic for a change to one person's saved places or inbox, which their trip pages show. */
+export const saved = (userId: string) => `*saved:${userId}`
+
 export function emit(tripId: string) {
   events.emit("change", tripId)
 }

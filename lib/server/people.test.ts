@@ -57,7 +57,7 @@ test("a place names who goes; unknown ids are refused", () => {
 
 test("a photo shows only to people who may see a trip that lists it", () => {
   const url = "https://example.com/osaka.jpg"
-  trips.addPlaces("osaka", [{ name: "大阪城", lat: 34.68, lng: 135.52, photos: [url] }])
+  trips.addPlaces("osaka", [{ name: "大阪城", day: "2027-02-01", lat: 34.68, lng: 135.52, photos: [url] }])
   expect(visibleTo(url, owner)).toBe(true)
   expect(visibleTo(url, mika)).toBe(false)
   trips.setMembers("osaka", ["u-mika"])
