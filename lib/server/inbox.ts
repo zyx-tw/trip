@@ -8,6 +8,7 @@ import { config } from "./config"
 import { db } from "./db"
 import { emit, saved } from "./events"
 import { type Found, findPlace, isAddress, readPost } from "./lookup"
+import { WIDTHS, photo } from "./photos"
 import { meters } from "./routing"
 import { InputError, addPlaces, getTrip, listSaved, listTrips } from "./trips"
 
@@ -33,6 +34,7 @@ const MAX_TEXT = 8000
 /** A share still reading after this long was cut off by a restart; the worst case of one read is about 5 minutes. */
 const STALE_MS = 15 * 60_000
 const MAX_ATTEMPTS = 3
+const MAX_PHOTOS = 4
 
 const Picked = z.object({
   places: z
@@ -281,6 +283,8 @@ async function read(id: string, ids: string[]): Promise<string[]> {
   // Code first: the post's own words, when the link is one we can read.
   const parts: string[] = []
   let page: { label: string; url: string } | null = null
+  /** The post's pictures, which become each place's photos. */
+  let pictures: string[] = []
   if (share.url) {
     const host = new URL(share.url).hostname
     const label = PAGE_LABEL.find(([re]) => re.test(host))?.[1]
@@ -288,6 +292,7 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       try {
         const post = await readPost(share.url)
         page = { label, url: post.url }
+        pictures = post.images.filter((u) => u.startsWith("https://")).slice(0, MAX_PHOTOS)
         parts.push(
           post.author ? `Author: ${post.author}` : "",
           post.text,
@@ -368,6 +373,7 @@ async function read(id: string, ids: string[]): Promise<string[]> {
           google_place_id: found.google_place_id ?? "",
           apple_place_id: found.apple_place_id ?? "",
           pages: page ? [page] : [],
+          photos: pictures,
           },
         ],
         who
@@ -379,6 +385,11 @@ async function read(id: string, ids: string[]): Promise<string[]> {
     }
     ids.push(place.id)
   }
+  // Post pictures come from signed addresses that expire: keep them now, while they still load.
+  if (ids.length)
+    await Promise.all(
+      pictures.flatMap((u) => WIDTHS.map((w) => photo(u, w).catch(() => null)))
+    )
   return skipped
 }
 
