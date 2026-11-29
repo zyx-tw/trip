@@ -25,7 +25,8 @@ const loading = (g.tripPhotos ??= new Map())
 
 /** True when a place on a trip this person may see, or one they saved, lists the address as a photo. */
 export function visibleTo(url: string, who: { id: string; owner: boolean }) {
-  if (who.owner) return listed(url)
+  if (who.owner)
+    return listedFor(url, "trip_id is not null or user_id = ?", who.id)
   const rows = db()
     .prepare(
       "select photos from places where instr(photos, ?) > 0 and (trip_id in (select trip_id from trip_members where user_id = ?) or (trip_id is null and user_id = ?))"
@@ -35,10 +36,13 @@ export function visibleTo(url: string, who: { id: string; owner: boolean }) {
 }
 
 /** True when some place lists this address as a photo, so the route fetches nothing else. */
-function listed(url: string) {
+const listed = (url: string) => listedFor(url, "? is not null", "")
+
+/** True when a place that matches `where` lists this address as a photo, so the route fetches nothing else. */
+function listedFor(url: string, where: string, id: string) {
   const rows = db()
-    .prepare("select photos from places where instr(photos, ?) > 0")
-    .all(JSON.stringify(url).slice(1, -1)) as { photos: string }[]
+    .prepare(`select photos from places where instr(photos, ?) > 0 and (${where})`)
+    .all(JSON.stringify(url).slice(1, -1), id) as { photos: string }[]
   return rows.some((r) => (JSON.parse(r.photos) as string[]).includes(url))
 }
 

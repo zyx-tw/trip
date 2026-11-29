@@ -1,5 +1,5 @@
 import { canSee, signedIn } from "@/lib/server/auth"
-import { SAVED, subscribe } from "@/lib/server/events"
+import { saved, subscribe } from "@/lib/server/events"
 
 // Server-sent events: "change" each time the trip is written, so the page refetches.
 export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/events">) {
@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/trips/[id]/event
       }
       send(": open\n\n")
       const off = subscribe((tripId) => {
-        if (tripId !== id && tripId !== SAVED) return
+        if (tripId !== id && tripId !== saved(who.id)) return
         // Membership can end while the stream is open; then the stream ends too.
         if (!canSee(who, id)) return end()
         send("event: change\ndata: {}\n\n")

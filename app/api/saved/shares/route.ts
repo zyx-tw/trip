@@ -23,7 +23,8 @@ async function readCapped(req: Request): Promise<string | null> {
 export async function GET(req: Request) {
   const who = await viewer(req)
   if (!who) return new Response(null, { status: 401 })
-  resume()
+  // Restarting stale reads writes; the read-only token never does.
+  if (await writer(req)) resume()
   return Response.json(
     { shares: listShares(who) },
     { headers: { "cache-control": "no-store" } }

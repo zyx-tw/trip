@@ -6,7 +6,7 @@ import { CATEGORIES, type Place } from "../types"
 import type { Viewer } from "./auth"
 import { config } from "./config"
 import { db } from "./db"
-import { SAVED, emit } from "./events"
+import { emit, saved } from "./events"
 import { type Found, findPlace, isAddress, readPost } from "./lookup"
 import { meters } from "./routing"
 import { InputError, addPlaces, getTrip, listSaved, listTrips } from "./trips"
@@ -165,7 +165,7 @@ export function addShare(
   d.prepare(
     "insert into shares (id, user_id, url, text, status, created_at, updated_at) values (?, ?, ?, ?, 'waiting', ?, ?)"
   ).run(id, who.id, url, text, now, now)
-  emit(SAVED)
+  emit(saved(who.id))
   void work(id)
   resume()
   return shareOf(id)!
@@ -208,7 +208,8 @@ async function work(id: string) {
     .run(Date.now(), id)
   if (claimed.changes !== 1) return
   reading.add(id)
-  emit(SAVED)
+  const by = ownerOf(id)
+  if (by) emit(saved(by.id))
   const ids: string[] = []
   try {
     const skipped = await read(id, ids)
@@ -233,7 +234,7 @@ async function work(id: string) {
   } finally {
     reading.delete(id)
   }
-  emit(SAVED)
+  if (by) emit(saved(by.id))
 }
 
 /** The note without Markdown links, nested ones too. */

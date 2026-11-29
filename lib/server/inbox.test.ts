@@ -138,3 +138,14 @@ test("shortening a trip sends places on lost days back to the owner's saved plac
   trips.deleteTrip("short")
   expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
 })
+
+test("another person's saved place answers like a missing one", async () => {
+  const { visibleTo } = await import("./photos")
+  const url = "https://example.com/mika-only.jpg"
+  const [hers] = trips.addPlaces(null, [{ name: "Mika's café", lat: 35.7, lng: 139.7, country: "jp", photos: [url] }], mika)
+  expect(() => trips.updatePlace({ id: hers.id, note: "x" })).toThrow("no place")
+  expect(() => trips.deletePlaces([hers.id])).toThrow("no place")
+  expect(visibleTo(url, owner)).toBe(false)
+  expect(visibleTo(url, mika)).toBe(true)
+  expect(trips.updatePlace({ id: hers.id, note: "mine" }, mika).note).toBe("mine")
+})

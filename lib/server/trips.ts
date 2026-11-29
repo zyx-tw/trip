@@ -10,7 +10,7 @@ import {
 } from "../types"
 import type { Viewer } from "./auth"
 import { db } from "./db"
-import { SAVED, emit } from "./events"
+import { emit, saved } from "./events"
 import { meters, tripLegs } from "./routing"
 
 /** A mistake in the caller's input. The message says what to fix. */
@@ -23,8 +23,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * Tells open pages the trip changed, and works out its walks and rides in the
  * background, so the page finds them cached instead of waiting on the routers.
  */
-function changed(tripId: string | null) {
-  if (!tripId) return emit(SAVED)
+function changed(tripId: string | null, savedBy: string | null = null) {
+  if (!tripId) return emit(saved(savedBy ?? OWNER_VIEWER.id))
   emit(tripId)
   setTimeout(() => {
     const trip = getTrip(tripId)
@@ -322,6 +322,7 @@ export function saveTrip(input: Row): Trip {
       d.prepare(
         "update places set trip_id = null, user_id = ?, day = null, until = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
       ).run(OWNER_VIEWER.id, now, id, next.startDate, next.endDate)
+      emit(saved(OWNER_VIEWER.id))
       d.exec("commit")
     } catch (error) {
       d.exec("rollback")
@@ -457,17 +458,19 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
     throw error
   }
   if (trip) changed(trip.id)
+  changed(null, who.id)
   return ids.map((id) =>
     toPlace(d.prepare("select * from places where id = ?").get(id) as Row)
   )
 }
 
-function requirePlace(id: unknown): Place {
+/** A place on a trip, or one `who` saved; another person's saved place answers like a missing one. */
+function requirePlace(id: unknown, who: Viewer): Place & { savedBy: string | null } {
   if (typeof id !== "string") throw new InputError("id is required")
   const row = db().prepare("select * from places where id = ?").get(id)
-  if (!row)
-    throw new InputError(`no place "${id}"; get_trip lists the place ids`)
-  return toPlace(row)
+  if (!row || (row.trip_id === null && row.user_id !== who.id))
+    throw new InputError(`no place "${id}"; get_trip and list_saved list the place ids`)
+  return { ...toPlace(row), savedBy: row.user_id === null ? null : String(row.user_id) }
 }
 
 /**
@@ -475,7 +478,7 @@ function requirePlace(id: unknown): Place {
  * moves a saved place onto a trip, which `trip` names.
  */
 export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
-  const place = requirePlace(input.id)
+  const place = requirePlace(input.id, who)
   // A day puts it on a trip (its own, or the one named for a saved place); no day makes it saved.
   const day = input.day === null ? null : (date(input.day, "day") ?? place.day)
   const trip = day ? requireTrip(place.tripId ?? input.trip) : null
@@ -483,8 +486,7 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
   const until = !day || input.until === null ? null : (date(input.until, "until") ?? place.until)
   if (trip) checkUntil(trip, day, until)
   const tripId = trip ? trip.id : null
-  const savedBy = db().prepare("select user_id from places where id = ?").get(place.id) as { user_id: string | null }
-  const owner = trip ? null : (savedBy.user_id ?? who.id)
+  const owner = trip ? null : (place.savedBy ?? who.id)
   const next = {
     day,
     until,
@@ -540,17 +542,17 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
       Date.now(),
       place.id
     )
-  changed(place.tripId)
-  if (tripId !== place.tripId) changed(tripId)
-  return requirePlace(place.id)
+  changed(place.tripId, place.savedBy)
+  if (tripId !== place.tripId) changed(tripId, owner)
+  return toPlace(db().prepare("select * from places where id = ?").get(place.id) as Row)
 }
 
-export function deletePlaces(ids: unknown) {
+export function deletePlaces(ids: unknown, who: Viewer = OWNER_VIEWER) {
   if (!Array.isArray(ids) || ids.length === 0)
     throw new InputError("ids must be a list of place ids")
-  const places = ids.map(requirePlace)
+  const places = ids.map((id) => requirePlace(id, who))
   for (const p of places)
     db().prepare("delete from places where id = ?").run(p.id)
-  for (const tripId of new Set(places.map((p) => p.tripId))) changed(tripId)
+  for (const tripId of new Set(places.map((p) => p.tripId))) changed(tripId, who.id)
   return { deleted: places.map((p) => p.id) }
 }
