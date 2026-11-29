@@ -350,3 +350,88 @@ export async function findPlace(raw: unknown, countryCode = "jp", near?: Near, g
     throw new InputError(`the lookup failed: ${(error as Error).message}. Try again in a minute.`)
   }
 }
+
+export type Details = {
+  /** Photo addresses on Google's servers, best first. They expire: keep them through /api/photo at once. */
+  photos: string[]
+  website: string
+  phone: string
+  rating: number | null
+  ratings: number
+  /** One line, such as 週一至週五 11:00 – 20:00；週六至週日 休息, or empty. */
+  hours: string
+}
+
+const DAYS = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
+const SHORT = ["週一", "週二", "週三", "週四", "週五", "週六", "週日"]
+
+/** Google's seven "星期一: 11:00 – 20:00" lines as one, with runs of days that keep the same hours merged. */
+export function hoursLine(lines: string[]): string {
+  const byDay = DAYS.map((d) => {
+    const line = lines.find((l) => l.startsWith(d))
+    return line ? line.slice(d.length).replace(/^[:：]\s*/, "").trim() : null
+  })
+  if (byDay.some((h) => h === null)) return ""
+  const runs: { from: number; to: number; hours: string }[] = []
+  byDay.forEach((hours, i) => {
+    const last = runs.at(-1)
+    if (last && last.hours === hours) last.to = i
+    else runs.push({ from: i, to: i, hours: hours! })
+  })
+  if (runs.length === 1) return `每天 ${runs[0].hours}`
+  return runs
+    .map((r) => `${r.from === r.to ? SHORT[r.from] : `${SHORT[r.from]}至${SHORT[r.to]}`} ${r.hours}`)
+    .join("；")
+}
+
+/** A Google business's photos, website, phone, rating and hours, from its place id. */
+export async function placeDetails(googleId: unknown, max = 4, get: typeof fetch = fetch): Promise<Details> {
+  if (typeof googleId !== "string" || !/^[\w-]{10,300}$/.test(googleId)) throw new InputError("google_place_id is a Google place id")
+  const key = config().googlePlacesKey
+  if (!key) throw new InputError("no Google key on the server")
+  const res = await get(`https://places.googleapis.com/v1/places/${googleId}?languageCode=zh-TW`, {
+    headers: {
+      "x-goog-api-key": key,
+      "x-goog-fieldmask": "photos.name,regularOpeningHours.weekdayDescriptions,rating,userRatingCount,websiteUri,internationalPhoneNumber",
+    },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (res.status === 404) throw new InputError(`Google has no place "${googleId}"`)
+  if (!res.ok) throw new InputError(`Google answered ${res.status}; try again in a minute`)
+  const body = (await res.json()) as {
+    photos?: { name: string }[]
+    regularOpeningHours?: { weekdayDescriptions?: string[] }
+    rating?: number
+    userRatingCount?: number
+    websiteUri?: string
+    internationalPhoneNumber?: string
+  }
+  // The media call answers with a photo address that needs no key, so the key never reaches a page.
+  const photos = await Promise.all(
+    (body.photos ?? []).slice(0, Math.max(0, Math.min(max, 10))).map(async (p) => {
+      const media = await get(`https://places.googleapis.com/v1/${p.name}/media?maxWidthPx=1600&skipHttpRedirect=true`, {
+        headers: { "x-goog-api-key": key },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null)
+      if (!media?.ok) return null
+      const uri = ((await media.json()) as { photoUri?: string }).photoUri
+      return uri?.startsWith("https://") ? uri : null
+    })
+  )
+  return {
+    photos: photos.filter((u): u is string => u !== null),
+    website: body.websiteUri?.startsWith("http") ? body.websiteUri : "",
+    phone: body.internationalPhoneNumber ?? "",
+    rating: typeof body.rating === "number" ? body.rating : null,
+    ratings: body.userRatingCount ?? 0,
+    hours: hoursLine(body.regularOpeningHours?.weekdayDescriptions ?? []),
+  }
+}
+
+/** The lines a note gets from the map: hours and the Google rating. */
+export function detailLines(d: Details): string[] {
+  return [
+    d.hours ? `- **營業**：${d.hours}` : "",
+    d.rating !== null ? `- **評分**：Google ${d.rating.toFixed(1)}（${d.ratings.toLocaleString("en-US")} 則）` : "",
+  ].filter(Boolean)
+}
