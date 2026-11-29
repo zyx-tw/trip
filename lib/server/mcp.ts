@@ -1,7 +1,7 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
 import { addShare, listShares, resume } from "./inbox"
-import { findPlace, readPost } from "./lookup"
+import { detailLines, findPlace, placeDetails, readPost } from "./lookup"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
@@ -267,6 +267,17 @@ const tools: Tool[] = [
     ),
     annotations: { readOnlyHint: true, openWorldHint: true },
     run: (a) => findPlace(a.query, typeof a.country === "string" ? a.country : "jp", nearOf(a.near)),
+  },
+  {
+    name: "place_details",
+    description:
+      "A business's own photos (up to 4, best first), website, phone, Google rating and opening hours as one line, from its google_place_id. Give the photos to add_places or update_place at once: their addresses expire, and the server keeps a copy only of photos a place lists. note_lines are the hours and rating as note lines.",
+    inputSchema: object({ google_place_id: str("From find_place or get_trip.") }, ["google_place_id"]),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: async (a) => {
+      const d = await placeDetails(a.google_place_id)
+      return { ...d, note_lines: detailLines(d) }
+    },
   },
   {
     name: "share_post",

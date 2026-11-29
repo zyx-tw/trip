@@ -79,3 +79,13 @@ test("a Threads page gives the author's own replies that continue the post", () 
   const post = parsePost(`<meta property="og:title" content="Shop (&#064;shop) on Threads" />${html}`, new URL("https://www.threads.com/@shop/post/ROOT"))
   expect(post.thread).toEqual(["📍人形町今半", "more"])
 })
+
+test("opening hours become one line, with runs of the same hours merged", async () => {
+  const { hoursLine } = await import("./lookup")
+  const same = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"].map((d) => `${d}: 11:00 – 20:00`)
+  expect(hoursLine(same)).toBe("每天 11:00 – 20:00")
+  const week = [...same.slice(0, 5), "星期六: 休息", "星期日: 休息"]
+  expect(hoursLine(week)).toBe("週一至週五 11:00 – 20:00；週六至週日 休息")
+  expect(hoursLine(["星期一: 10:00 – 18:00", "星期二: 休息", ...same.slice(2)])).toBe("週一 10:00 – 18:00；週二 休息；週三至週日 11:00 – 20:00")
+  expect(hoursLine(same.slice(0, 3))).toBe("")
+})
