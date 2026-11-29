@@ -37,6 +37,8 @@ const trip: TripWithPlaces = {
   country: "jp",
   startDate: "2027-01-04",
   endDate: "2027-01-11",
+  area: "",
+  areaBox: null,
   note: "",
   members: [],
   places: [

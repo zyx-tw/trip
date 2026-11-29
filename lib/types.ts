@@ -96,9 +96,14 @@ export type Trip = {
   title: string
   /** ISO 3166-1 alpha-2, lower case: jp, kr. */
   country: string
+  /** YYYY-MM-DD; both are '' for a trip that covers an area with no dates. */
   startDate: string
   endDate: string
   note: string
+  /** The area the trip covers, for example 新竹市; '' for none. */
+  area: string
+  /** The area's box as [south, west, north, east]; its saved places are those inside. Null: the whole country. */
+  areaBox: [number, number, number, number] | null
 }
 
 /** A trip with its places and the people who may see it, the owner first. */

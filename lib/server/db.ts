@@ -149,6 +149,10 @@ const STEPS = [
    drop table shares;
    alter table shares_next rename to shares;
    create index shares_user on shares(user_id, created_at);`,
+  // A trip may cover an area instead of dates, such as a home city: its saved places are those inside
+  // the area's box. Such a trip keeps '' in both date columns; rebuilding trips would cascade into places.
+  `alter table trips add column area text not null default '';
+   alter table trips add column area_box text;`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

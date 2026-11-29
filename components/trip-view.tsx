@@ -169,7 +169,7 @@ export function TripView({ initial }: { initial: TripWithPlaces }) {
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-16">
             <h1 className="text-title font-medium tracking-tight">{trip.title}</h1>
             <p className="mt-1 text-muted-foreground">
-              {formatRange(trip.startDate, trip.endDate)}
+              {formatRange(trip.startDate, trip.endDate) || trip.area}
             </p>
             <Input
               type="search"
