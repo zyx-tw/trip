@@ -25,24 +25,39 @@ export type Config = {
   googlePlacesKey: string | null
   /** An Apple Maps Server API key; find_place asks Apple Maps when set. */
   appleMaps: { teamId: string; keyId: string; key: string } | null
+  /** The Apple developer team of the zyx app; apple-app-site-association names its app with it. */
+  appleTeamId: string | null
   /** A Claude API key; without it every shared post fails. */
   anthropicKey: string | null
 }
 
 let cached: Config | undefined
 
-export function config(env: Record<string, string | undefined> = process.env): Config {
+export function config(
+  env: Record<string, string | undefined> = process.env
+): Config {
   if (cached) return cached
   const token = env.TRIP_TOKEN?.trim() || null
-  if (token && token.length < 32) throw new Error("TRIP_TOKEN must be at least 32 characters")
+  if (token && token.length < 32)
+    throw new Error("TRIP_TOKEN must be at least 32 characters")
   const readToken = env.TRIP_READ_TOKEN?.trim() || null
-  if (readToken && readToken.length < 32) throw new Error("TRIP_READ_TOKEN must be at least 32 characters")
-  if (readToken && readToken === token) throw new Error("TRIP_READ_TOKEN must differ from TRIP_TOKEN")
+  if (readToken && readToken.length < 32)
+    throw new Error("TRIP_READ_TOKEN must be at least 32 characters")
+  if (readToken && readToken === token)
+    throw new Error("TRIP_READ_TOKEN must differ from TRIP_TOKEN")
   const openDev = env.TRIP_OPEN_DEV === "1"
-  if (openDev && env.NODE_ENV === "production") throw new Error("TRIP_OPEN_DEV is for development only")
-  const apple = [env.TRIP_APPLE_TEAM_ID, env.TRIP_APPLE_MAPS_KEY_ID, env.TRIP_APPLE_MAPS_KEY].map((v) => v?.trim() || "")
-  if (apple.some(Boolean) && !apple.every(Boolean))
-    throw new Error("Apple Maps needs TRIP_APPLE_TEAM_ID, TRIP_APPLE_MAPS_KEY_ID and TRIP_APPLE_MAPS_KEY together")
+  if (openDev && env.NODE_ENV === "production")
+    throw new Error("TRIP_OPEN_DEV is for development only")
+  const apple = [
+    env.TRIP_APPLE_TEAM_ID,
+    env.TRIP_APPLE_MAPS_KEY_ID,
+    env.TRIP_APPLE_MAPS_KEY,
+  ].map((v) => v?.trim() || "")
+  // The team id alone is enough for the app's sign-in; Apple Maps needs all three.
+  if ((apple[1] || apple[2]) && !apple.every(Boolean))
+    throw new Error(
+      "Apple Maps needs TRIP_APPLE_TEAM_ID, TRIP_APPLE_MAPS_KEY_ID and TRIP_APPLE_MAPS_KEY together"
+    )
   cached = {
     data: resolve(env.TRIP_DATA ?? "./data"),
     origin: (env.TRIP_ORIGIN ?? "http://localhost:3530").replace(/\/$/, ""),
@@ -53,7 +68,10 @@ export function config(env: Record<string, string | undefined> = process.env): C
     openDev,
     googlePlacesKey: env.TRIP_GOOGLE_PLACES_KEY?.trim() || null,
     anthropicKey: env.TRIP_ANTHROPIC_KEY?.trim() || null,
-    appleMaps: apple.every(Boolean) ? { teamId: apple[0], keyId: apple[1], key: apple[2] } : null,
+    appleMaps: apple.every(Boolean)
+      ? { teamId: apple[0], keyId: apple[1], key: apple[2] }
+      : null,
+    appleTeamId: apple[0] || null,
   }
   return cached
 }
