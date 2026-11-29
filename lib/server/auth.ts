@@ -98,6 +98,15 @@ export async function viewer(req: Request): Promise<Viewer | null> {
   return signedIn(req.headers.get("cookie"))
 }
 
+/**
+ * Who may add to a trip: the owner through the MCP token, else the person signed in.
+ * Never the read-only token, which an app keeps on a phone.
+ */
+export async function writer(req: Request): Promise<Viewer | null> {
+  if (bearer(req, config().token)) return owner
+  return signedIn(req.headers.get("cookie"))
+}
+
 /** True when the viewer may see this trip: the owner, or one of its members. */
 export function canSee(who: Viewer, tripId: string): boolean {
   if (who.owner) return true

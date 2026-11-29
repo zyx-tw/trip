@@ -1,5 +1,7 @@
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
+import { OWNER } from "./auth"
+import { addShare, listShares, resume } from "./inbox"
 import { findPlace, readPost } from "./lookup"
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
@@ -261,6 +263,23 @@ const tools: Tool[] = [
     ),
     annotations: { readOnlyHint: true, openWorldHint: true },
     run: (a) => findPlace(a.query, typeof a.country === "string" ? a.country : "jp", nearOf(a.near)),
+  },
+  {
+    name: "share_post",
+    description:
+      "Put a post into a trip's inbox, as the app's share button does: the server reads it, picks out the places with a model, finds each on the map with its business ids, and adds them as saved places with the post as a page. Answers at once; list_shares shows how it went. To add places yourself instead, use read_post, find_place and add_places.",
+    inputSchema: object({ trip: str("The trip id."), url: str("The post's https link."), text: str("Text from the post, for example read off a screenshot.") }, ["trip"]),
+    run: (a) => addShare({ id: OWNER, owner: true }, a.trip, { url: a.url, text: a.text }),
+  },
+  {
+    name: "list_shares",
+    description: "A trip's inbox, newest first: each shared post with its status (waiting, done, failed), the saved places it added, and why any place was skipped or the share failed.",
+    inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
+    annotations: { readOnlyHint: true },
+    run: (a) => {
+      resume()
+      return { shares: listShares(String(a.trip)) }
+    },
   },
   {
     name: "delete_places",

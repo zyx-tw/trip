@@ -70,6 +70,20 @@ const STEPS = [
      primary key (trip_id, user_id)
    );
    alter table places add column attendees text not null default '[]';`,
+  // Shared posts waiting to become saved places, one row per share.
+  `create table shares (
+     id text primary key,
+     trip_id text not null references trips(id) on delete cascade,
+     user_id text not null references users(id),
+     url text not null default '',
+     text text not null default '',
+     status text not null,
+     error text not null default '',
+     places text not null default '[]',
+     created_at integer not null,
+     updated_at integer not null
+   );
+   create index shares_trip on shares(trip_id, created_at);`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }
