@@ -90,7 +90,10 @@ export function startSignIn(): Response {
 /** A sign-in for the app's page: back to it after auth.zyx.tw, through finishSignIn. */
 function startAppSignIn(challenge: string): Response {
   const res = gate().start()
-  res.headers.append("set-cookie", nextCookie(`${APP_LINK}?challenge=${challenge}`, 300))
+  res.headers.append(
+    "set-cookie",
+    nextCookie(`${APP_LINK}?challenge=${challenge}`, 300)
+  )
   return res
 }
 
@@ -200,7 +203,10 @@ export async function appLink(req: Request): Promise<Response> {
   if (!row || row.expires_at <= now) return startAppSignIn(challenge)
   for (const [k, c] of codes) if (c.expiresAt < now) codes.delete(k)
   // 60 seconds of codes; more than this is someone pressing the button in a loop.
-  if (codes.size >= 1000) return new Response(null, { status: 429 })
+  let mine = 0
+  for (const c of codes.values()) if (c.userId === who.id) mine++
+  if (mine >= 10 || codes.size >= 10_000)
+    return new Response(null, { status: 429 })
   const code = randomBytes(32).toString("base64url")
   codes.set(sha256(code).toString("hex"), {
     challenge,
