@@ -4,6 +4,12 @@ import { db, spendToken } from "./db"
 import { type Gate, GateError, createGate } from "./gate"
 
 const SESSION_COOKIE = "trip_session"
+/** Where to go after signing in: only the app's sign-in page asks, so only it may be named. */
+const NEXT_COOKIE = "trip_next"
+const APP_LINK = "/app/link"
+/** The zyx app's own scheme; the one-time code goes nowhere else. */
+const APP_CALLBACK = "zyx://trip-auth"
+const CODE_MS = 60_000
 // auth.zyx.tw asks for the passkey again after 7 days for trip (auth/server/apps.ts).
 const SESSION_MS = 7 * 86_400_000
 
@@ -13,13 +19,20 @@ const g = globalThis as unknown as { tripGate?: Gate }
 
 function gate(): Gate {
   const c = config()
-  return (g.tripGate ??= createGate({ authOrigin: c.authOrigin, app: "trip", origin: c.origin, publicKey: c.authKey, spend: spendToken }))
+  return (g.tripGate ??= createGate({
+    authOrigin: c.authOrigin,
+    app: "trip",
+    origin: c.origin,
+    publicKey: c.authKey,
+    spend: spendToken,
+  }))
 }
 
 function readCookie(header: string | null, name: string) {
   for (const part of (header ?? "").split(";")) {
     const at = part.indexOf("=")
-    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim()
+    if (at > 0 && part.slice(0, at).trim() === name)
+      return part.slice(at + 1).trim()
   }
   return undefined
 }
@@ -34,16 +47,29 @@ export const OWNER = "owner"
 const owner: Viewer = { id: OWNER, owner: true }
 
 /** The person whose session the cookie header holds, while auth.zyx.tw still holds the one behind it. */
-export async function signedIn(cookieHeader: string | null): Promise<Viewer | null> {
+export async function signedIn(
+  cookieHeader: string | null
+): Promise<Viewer | null> {
   if (config().openDev) return owner
   const token = readCookie(cookieHeader, SESSION_COOKIE)
   if (!token || token.length > 128) return null
   const hash = sha256(token).toString("hex")
-  const row = db().prepare("select sid, user_id, expires_at from logins where token_hash = ?").get(hash) as
-    | { sid: string; user_id: string; expires_at: number }
-    | undefined
+  return login(hash, "web")
+}
+
+async function login(
+  hash: string,
+  kind: "web" | "app"
+): Promise<Viewer | null> {
+  const row = db()
+    .prepare(
+      "select sid, user_id, expires_at from logins where token_hash = ? and kind = ?"
+    )
+    .get(hash, kind) as
+    { sid: string; user_id: string; expires_at: number } | undefined
   if (!row || row.expires_at <= Date.now()) return null
-  if (await gate().live(row.sid)) return { id: row.user_id, owner: row.user_id === OWNER }
+  if (await gate().live(row.sid))
+    return { id: row.user_id, owner: row.user_id === OWNER }
   db().prepare("delete from logins where token_hash = ?").run(hash)
   return null
 }
@@ -56,28 +82,192 @@ export async function finishSignIn(req: Request): Promise<Response> {
   try {
     grant = await gate().callback(req)
   } catch (error) {
-    if (error instanceof GateError) return new Response(null, { status: error.status })
+    if (error instanceof GateError)
+      return new Response(null, { status: error.status })
     throw error
   }
   const now = Date.now()
-  if (grant.authTime < now - SESSION_MS) return new Response(null, { status: 403 })
+  if (grant.authTime < now - SESSION_MS)
+    return new Response(null, { status: 403 })
   // 7 days from the passkey, not from this callback.
-  const expires = Math.min(now + SESSION_MS, grant.authTime + SESSION_MS, grant.expiresAt)
+  const expires = Math.min(
+    now + SESSION_MS,
+    grant.authTime + SESSION_MS,
+    grant.expiresAt
+  )
   const token = randomBytes(32).toString("base64url")
   db().prepare("delete from logins where expires_at < ?").run(now)
   // The name follows auth.zyx.tw; it changes there and arrives here at the next sign-in.
-  db().prepare("insert into users (id, name, seen_at) values (?, ?, ?) on conflict (id) do update set name = excluded.name, seen_at = excluded.seen_at").run(grant.user.id, grant.user.name, now)
-  db().prepare("insert into logins (token_hash, sid, user_id, created_at, expires_at) values (?, ?, ?, ?, ?)").run(sha256(token).toString("hex"), grant.sid, grant.user.id, now, expires)
-  const headers = new Headers({ location: "/", "cache-control": "no-store" })
-  headers.append("set-cookie", cookie(token, Math.floor((expires - now) / 1000)))
+  db()
+    .prepare(
+      "insert into users (id, name, seen_at) values (?, ?, ?) on conflict (id) do update set name = excluded.name, seen_at = excluded.seen_at"
+    )
+    .run(grant.user.id, grant.user.name, now)
+  db()
+    .prepare(
+      "insert into logins (token_hash, sid, user_id, created_at, expires_at) values (?, ?, ?, ?, ?)"
+    )
+    .run(sha256(token).toString("hex"), grant.sid, grant.user.id, now, expires)
+  const next = readCookie(req.headers.get("cookie"), NEXT_COOKIE)
+  const location = next && next.startsWith(`${APP_LINK}?`) ? next : "/"
+  const headers = new Headers({ location, "cache-control": "no-store" })
+  headers.append(
+    "set-cookie",
+    cookie(token, Math.floor((expires - now) / 1000))
+  )
   headers.append("set-cookie", gate().clearState)
+  if (next) headers.append("set-cookie", nextCookie("", 0))
   return new Response(null, { status: 303, headers })
 }
 
 export function signOut(cookieHeader: string | null): Response {
   const token = readCookie(cookieHeader, SESSION_COOKIE)
-  if (token) db().prepare("delete from logins where token_hash = ?").run(sha256(token).toString("hex"))
-  return new Response(null, { status: 303, headers: { location: "/", "set-cookie": cookie("", 0), "cache-control": "no-store" } })
+  if (token)
+    db()
+      .prepare("delete from logins where token_hash = ?")
+      .run(sha256(token).toString("hex"))
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: "/",
+      "set-cookie": cookie("", 0),
+      "cache-control": "no-store",
+    },
+  })
+}
+
+const nextCookie = (value: string, maxAge: number) =>
+  `${NEXT_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config().origin.startsWith("https:") ? "; Secure" : ""}`
+
+/** One-time codes for the zyx app, by hash. A restart drops them; the app asks again. */
+type Code = {
+  challenge: string
+  sid: string
+  userId: string
+  loginExpires: number
+  expiresAt: number
+}
+const codes = ((
+  globalThis as unknown as { tripCodes?: Map<string, Code> }
+).tripCodes ??= new Map())
+
+/** The challenge must be a PKCE S256 challenge: 43 base64url characters. */
+const CHALLENGE = /^[A-Za-z0-9_-]{43}$/
+
+/**
+ * The zyx app's sign-in page, GET: the person signs in here if they have not, then sees one
+ * button. POST (that button, from this site only): a one-time code for the app's own scheme.
+ */
+export async function appLink(req: Request): Promise<Response> {
+  const url = new URL(req.url)
+  const challenge = url.searchParams.get("challenge") ?? ""
+  if (!CHALLENGE.test(challenge))
+    return new Response("challenge must be a PKCE S256 challenge", {
+      status: 400,
+    })
+  const token = readCookie(req.headers.get("cookie"), SESSION_COOKIE)
+  const hash =
+    token && token.length <= 128 ? sha256(token).toString("hex") : null
+  const who = hash ? await login(hash, "web") : null
+  if (!who || !hash) {
+    // Back here after auth.zyx.tw, through finishSignIn.
+    const headers = new Headers({
+      location: "/auth/start",
+      "cache-control": "no-store",
+    })
+    headers.append(
+      "set-cookie",
+      nextCookie(`${APP_LINK}?challenge=${challenge}`, 300)
+    )
+    return new Response(null, { status: 303, headers })
+  }
+  if (req.method === "GET") return confirmPage(challenge)
+  if (req.headers.get("origin") !== config().origin)
+    return new Response(null, { status: 403 })
+  const row = db()
+    .prepare("select sid, expires_at from logins where token_hash = ?")
+    .get(hash) as { sid: string; expires_at: number }
+  const now = Date.now()
+  for (const [k, c] of codes) if (c.expiresAt < now) codes.delete(k)
+  const code = randomBytes(32).toString("base64url")
+  codes.set(sha256(code).toString("hex"), {
+    challenge,
+    sid: row.sid,
+    userId: who.id,
+    loginExpires: row.expires_at,
+    expiresAt: now + CODE_MS,
+  })
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: `${APP_CALLBACK}?code=${code}`,
+      "cache-control": "no-store",
+    },
+  })
+}
+
+function confirmPage(challenge: string): Response {
+  const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>trip.zyx.tw</title><style>body{font:17px -apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;margin:0}
+button{font:inherit;padding:12px 28px;border-radius:999px;border:0;background:#111;color:#fff}</style></head>
+<body><form method="post" action="${APP_LINK}?challenge=${challenge}"><button>讓 zyx app 存取旅行</button></form></body></html>`
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    },
+  })
+}
+
+/** Trades a one-time code and its PKCE verifier for the app's token, which lasts as long as the page's sign-in. */
+export function appToken(
+  code: unknown,
+  verifier: unknown
+): { token: string; expires_at: number } | null {
+  if (
+    typeof code !== "string" ||
+    typeof verifier !== "string" ||
+    code.length > 128 ||
+    verifier.length < 43 ||
+    verifier.length > 128
+  )
+    return null
+  const key = sha256(code).toString("hex")
+  const c = codes.get(key)
+  codes.delete(key)
+  const now = Date.now()
+  if (!c || c.expiresAt < now || c.loginExpires <= now) return null
+  const challenge = createHash("sha256").update(verifier).digest("base64url")
+  if (!timingSafeEqual(Buffer.from(challenge), Buffer.from(c.challenge)))
+    return null
+  const token = randomBytes(32).toString("base64url")
+  db()
+    .prepare(
+      "insert into logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'app')"
+    )
+    .run(sha256(token).toString("hex"), c.sid, c.userId, now, c.loginExpires)
+  return { token, expires_at: c.loginExpires }
+}
+
+/** Ends the app's sign-in that the request carries. */
+export function appSignOut(req: Request): boolean {
+  const header = req.headers.get("authorization")
+  if (!header?.startsWith("Bearer ") || header.length > 200) return false
+  return (
+    db()
+      .prepare("delete from logins where token_hash = ? and kind = 'app'")
+      .run(sha256(header.slice(7)).toString("hex")).changes > 0
+  )
+}
+
+/** The person whose zyx app token the request carries. */
+async function app(req: Request): Promise<Viewer | null> {
+  const header = req.headers.get("authorization")
+  if (!header?.startsWith("Bearer ") || header.length > 200) return null
+  return login(sha256(header.slice(7)).toString("hex"), "app")
 }
 
 function bearer(req: Request, expected: string | null): boolean {
@@ -94,21 +284,26 @@ export const hasToken = (req: Request) => bearer(req, config().token)
  * else the person signed in on the page. Null: nobody.
  */
 export async function viewer(req: Request): Promise<Viewer | null> {
-  if (bearer(req, config().token) || bearer(req, config().readToken)) return owner
-  return signedIn(req.headers.get("cookie"))
+  if (bearer(req, config().token) || bearer(req, config().readToken))
+    return owner
+  return (await app(req)) ?? signedIn(req.headers.get("cookie"))
 }
 
 /**
- * Who may add to a trip: the owner through the MCP token, else the person signed in.
- * Never the read-only token, which an app keeps on a phone.
+ * Who may add to a trip: the owner through the MCP token, else the person signed in, on the
+ * page or in the zyx app. Never the read-only token.
  */
 export async function writer(req: Request): Promise<Viewer | null> {
   if (bearer(req, config().token)) return owner
-  return signedIn(req.headers.get("cookie"))
+  return (await app(req)) ?? signedIn(req.headers.get("cookie"))
 }
 
 /** True when the viewer may see this trip: the owner, or one of its members. */
 export function canSee(who: Viewer, tripId: string): boolean {
   if (who.owner) return true
-  return db().prepare("select 1 from trip_members where trip_id = ? and user_id = ?").get(tripId, who.id) !== undefined
+  return (
+    db()
+      .prepare("select 1 from trip_members where trip_id = ? and user_id = ?")
+      .get(tripId, who.id) !== undefined
+  )
 }
