@@ -100,7 +100,7 @@ export type Trip = {
   startDate: string
   endDate: string
   note: string
-  /** The area the trip covers, for example 新竹市; '' for none. */
+  /** The area the trip covers, for example Hsinchu City; '' for none. */
   area: string
   /** The area's box as [south, west, north, east]; its saved places are those inside. Null: the whole country. */
   areaBox: [number, number, number, number] | null

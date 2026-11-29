@@ -5,7 +5,7 @@ import { detailLines, findArea, findPlace, placeDetails, readPost } from "./look
 import { when } from "./params"
 import { departuresFrom, meters, planTransit } from "./routing"
 import { TooWide, stationsIn } from "./stations"
-import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, tripCountry, updatePlace } from "./trips"
+import { InputError, OWNER_VIEWER, addPlaces, deletePlaces, deleteTrip, getTrip, listPeople, listSaved, listTrips, saveTrip, setMembers, tripArea, tripCountry, updatePlace } from "./trips"
 
 // MCP over streamable HTTP, without sessions or streams: each POST carries one
 // JSON-RPC message and gets one JSON answer.
@@ -133,7 +133,7 @@ const tools: Tool[] = [
   },
   {
     name: "save_trip",
-    description: `Create a trip, or change the fields given on an existing one. A new trip needs title, country, and either both dates or an area. An area trip, such as a home city, has no dates: it shows the saved places inside the area, and the app opens it when the person is there. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
+    description: `Create a trip, or change the fields given on an existing one. A new trip needs title, country, and either both dates or an area. An area trip, such as a home city, has no dates: it shows the saved places inside the area, and the iPhone app opens it when the person is there. A trip has dates or an area, not both: giving one to a trip that has the other replaces it. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
     inputSchema: object(
       {
         id: str("Lower-case letters, digits and dashes; it becomes the page address, for example 2027-tokyo."),
@@ -150,7 +150,9 @@ const tools: Tool[] = [
     annotations: { idempotentHint: true },
     run: async (a) => {
       // The area's box comes from the map before anything is written.
-      const area = typeof a.area === "string" ? a.area.trim() : undefined
+      // A new country looks the trip's area up again there, so the box never stays in the old one.
+      const given = typeof a.area === "string" ? a.area.trim() : undefined
+      const area = given ?? (a.country !== undefined ? tripArea(a.id) || undefined : undefined)
       const area_box = area ? await findArea(area, String(a.country ?? tripCountry(a.id) ?? "jp")) : undefined
       return saveTrip({ ...a, area, area_box })
     },

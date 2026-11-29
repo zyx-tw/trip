@@ -41,11 +41,19 @@ test("a place in an area trip cannot take a day", () => {
   expect(trips.addPlaces("hsinchu", [{ name: "y", lat: 24.8, lng: 120.9 }]).length).toBe(1)
 })
 
-test("clearing the area of a trip without dates is refused", () => {
+test("a trip has dates or an area, and one replaces the other", () => {
   expect(() => trips.saveTrip({ id: "hsinchu", area: "" })).toThrow()
-  const t = trips.saveTrip({ id: "hsinchu", start_date: "2027-04-01", end_date: "2027-04-02", area: "" })
-  expect(t.area).toBe("")
-  expect(t.areaBox).toBeNull()
+  expect(() => trips.saveTrip({ id: "hsinchu", start_date: "2027-04-01", end_date: "2027-04-02", area: "新竹市", area_box: HSINCHU })).toThrow(/not both/)
+  expect(() => trips.saveTrip({ id: "both", title: "x", country: "tw", start_date: "2027-04-01", end_date: "2027-04-02", area: "新竹市", area_box: HSINCHU })).toThrow(/not both/)
+  const dated = trips.saveTrip({ id: "hsinchu", start_date: "2027-04-01", end_date: "2027-04-02" })
+  expect(dated.area).toBe("")
+  expect(dated.areaBox).toBeNull()
+  trips.addPlaces("hsinchu", [{ name: "planned", lat: 24.8, lng: 120.9, day: "2027-04-01" }])
+  const back = trips.saveTrip({ id: "hsinchu", area: "新竹市", area_box: HSINCHU })
+  expect(back.startDate).toBe("")
+  expect(back.areaBox).toEqual(HSINCHU)
+  // The planned place lost its day and went back to the saved places, inside the box.
+  expect(trips.getTrip("hsinchu")!.places.find((p) => p.name === "planned")?.day).toBeNull()
   // Bun runs every test file against one database: leave no trip behind for the others.
   trips.deleteTrip("hsinchu")
 })

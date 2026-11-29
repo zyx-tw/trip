@@ -51,6 +51,11 @@ export function tripCountry(id: unknown): string | undefined {
   return row?.country
 }
 
+export function tripArea(id: unknown): string | undefined {
+  const row = db().prepare("select area from trips where id = ?").get(String(id)) as { area: string } | undefined
+  return row?.area
+}
+
 /** An area box as the MCP layer looked it up: 4 finite numbers, south below north. */
 function box(value: unknown): Trip["areaBox"] {
   if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === "number" && Number.isFinite(n)))
@@ -317,6 +322,7 @@ export function saveTrip(input: Row): Trip {
       )
     if (!startDate !== !endDate)
       throw new InputError("give both start_date and end_date, or neither for an area trip")
+    if (startDate && area) throw new InputError("a trip has dates or an area, not both")
     if (endDate && startDate && endDate < startDate)
       throw new InputError("end_date is before start_date")
     db()
@@ -326,14 +332,18 @@ export function saveTrip(input: Row): Trip {
       .run(id, title, country, startDate ?? "", endDate ?? "", note ?? "", area ?? "", areaBox ? JSON.stringify(areaBox) : null, now, now)
   } else {
     const t = toTrip(existing)
+    if ((startDate || endDate) && area) throw new InputError("a trip has dates or an area, not both")
+    // Dates or an area, never both: giving one to a trip that has the other replaces it.
+    const toArea = Boolean(area)
+    const toDates = Boolean(startDate || endDate)
     const next = {
       title: title || t.title,
       country: country ?? t.country,
-      startDate: startDate ?? t.startDate,
-      endDate: endDate ?? t.endDate,
+      startDate: toArea ? "" : (startDate ?? t.startDate),
+      endDate: toArea ? "" : (endDate ?? t.endDate),
       note: note ?? t.note,
-      area: area ?? t.area,
-      areaBox: areaBox === undefined ? t.areaBox : areaBox,
+      area: toDates ? "" : (area ?? t.area),
+      areaBox: toDates ? null : areaBox === undefined ? t.areaBox : areaBox,
     }
     if (!next.startDate !== !next.endDate)
       throw new InputError("give both start_date and end_date, or neither for an area trip")

@@ -152,6 +152,7 @@ export function TripView({ initial }: { initial: TripWithPlaces }) {
           selected={selected}
           onSelect={choose}
           padding={padding}
+          area={trip.areaBox}
         />
       </div>
       {/* No bottom corners here: the owner wants the map clear to the edge. */}
