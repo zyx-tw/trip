@@ -1,5 +1,5 @@
 import { viewer, writer } from "@/lib/server/auth"
-import { addShare, listShares, resume } from "@/lib/server/inbox"
+import { addShare, listShares } from "@/lib/server/inbox"
 import { InputError } from "@/lib/server/trips"
 
 // The inbox: shared posts on their way to becoming saved places.
@@ -23,8 +23,6 @@ async function readCapped(req: Request): Promise<string | null> {
 export async function GET(req: Request) {
   const who = await viewer(req)
   if (!who) return new Response(null, { status: 401 })
-  // Restarting stale reads writes; the read-only token never does.
-  if (await writer(req)) resume()
   return Response.json(
     { shares: listShares(who) },
     { headers: { "cache-control": "no-store" } }
