@@ -6,12 +6,22 @@ import { join } from "node:path"
 
 // A fresh database, and an auth.zyx.tw that says every session stands.
 process.env.TRIP_DATA = mkdtempSync(join(tmpdir(), "trip-app-auth-"))
+const { createGate } = await import("./gate")
+const { config: settings } = await import("./config")
+const real = createGate({
+  authOrigin: settings().authOrigin,
+  app: "trip",
+  origin: settings().origin,
+  publicKey: settings().authKey,
+})
 ;(globalThis as unknown as { tripGate: unknown }).tripGate = {
+  ...real,
   live: async () => true,
 }
 const { db } = await import("./db")
 const { config } = await import("./config")
-const { appLink, appSignOut, appToken, viewer, writer } = await import("./auth")
+const { appLink, appSignOut, appToken, startSignIn, viewer, writer } =
+  await import("./auth")
 
 const origin = config().origin
 db()
@@ -46,17 +56,36 @@ async function codeFromPage() {
   const res = await page("POST", { ...signedIn, origin })
   expect(res.status).toBe(303)
   const location = res.headers.get("location")!
-  expect(location.startsWith("zyx://trip-auth?code=")).toBe(true)
+  expect(location.startsWith(`${origin}/app/done?code=`)).toBe(true)
   return new URL(location).searchParams.get("code")!
 }
 
 test("the page sends a signed-out person to sign in, and back here after", async () => {
   const res = await page("GET")
-  expect(res.status).toBe(303)
-  expect(res.headers.get("location")).toBe("/auth/start")
+  expect(res.status).toBe(302)
+  expect(res.headers.get("location")).toStartWith(
+    `${config().authOrigin}/authorize?app=trip`
+  )
   expect(res.headers.get("set-cookie")).toContain(
     `trip_next=/app/link?challenge=${challenge}`
   )
+})
+
+test("a sign-in started on the page forgets an unfinished app sign-in", () => {
+  expect(startSignIn().headers.get("set-cookie")).toContain(
+    "trip_next=; Path=/"
+  )
+})
+
+test("after a rollback an app token is still no cookie: it lives in its own table", async () => {
+  const issued = appToken(await codeFromPage(), verifier)!
+  const h = hash(issued.token)
+  expect(
+    db().prepare("select 1 from logins where token_hash = ?").get(h)
+  ).toBeUndefined()
+  expect(
+    db().prepare("select 1 from app_logins where token_hash = ?").get(h)
+  ).toBeDefined()
 })
 
 test("the page takes only a PKCE challenge, and only its own form", async () => {

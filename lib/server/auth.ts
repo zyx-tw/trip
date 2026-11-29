@@ -7,8 +7,11 @@ const SESSION_COOKIE = "trip_session"
 /** Where to go after signing in: only the app's sign-in page asks, so only it may be named. */
 const NEXT_COOKIE = "trip_next"
 const APP_LINK = "/app/link"
-/** The zyx app's own scheme; the one-time code goes nowhere else. */
-const APP_CALLBACK = "zyx://trip-auth"
+/**
+ * Where the one-time code goes. iOS hands this address only to an app that trip.zyx.tw names
+ * in its apple-app-site-association (webcredentials), unlike a custom scheme any app can claim.
+ */
+export const APP_CALLBACK_PATH = "/app/done"
 const CODE_MS = 60_000
 // auth.zyx.tw asks for the passkey again after 7 days for trip (auth/server/apps.ts).
 const SESSION_MS = 7 * 86_400_000
@@ -57,24 +60,39 @@ export async function signedIn(
   return login(hash, "web")
 }
 
+/** A page's sign-in lives in logins, the app's in app_logins; neither is read as the other. */
+const TABLE = { web: "logins", app: "app_logins" } as const
+
 async function login(
   hash: string,
   kind: "web" | "app"
 ): Promise<Viewer | null> {
   const row = db()
     .prepare(
-      "select sid, user_id, expires_at from logins where token_hash = ? and kind = ?"
+      `select sid, user_id, expires_at from ${TABLE[kind]} where token_hash = ?`
     )
-    .get(hash, kind) as
+    .get(hash) as
     { sid: string; user_id: string; expires_at: number } | undefined
   if (!row || row.expires_at <= Date.now()) return null
   if (await gate().live(row.sid))
     return { id: row.user_id, owner: row.user_id === OWNER }
-  db().prepare("delete from logins where token_hash = ?").run(hash)
+  db().prepare(`delete from ${TABLE[kind]} where token_hash = ?`).run(hash)
   return null
 }
 
-export const startSignIn = () => gate().start()
+/** A sign-in started on the page: it forgets any app sign-in left unfinished in this browser. */
+export function startSignIn(): Response {
+  const res = gate().start()
+  res.headers.append("set-cookie", nextCookie("", 0))
+  return res
+}
+
+/** A sign-in for the app's page: back to it after auth.zyx.tw, through finishSignIn. */
+function startAppSignIn(challenge: string): Response {
+  const res = gate().start()
+  res.headers.append("set-cookie", nextCookie(`${APP_LINK}?challenge=${challenge}`, 300))
+  return res
+}
 
 /** The answer to auth.zyx.tw's form post: a session here, then the app. */
 export async function finishSignIn(req: Request): Promise<Response> {
@@ -97,6 +115,7 @@ export async function finishSignIn(req: Request): Promise<Response> {
   )
   const token = randomBytes(32).toString("base64url")
   db().prepare("delete from logins where expires_at < ?").run(now)
+  db().prepare("delete from app_logins where expires_at < ?").run(now)
   // The name follows auth.zyx.tw; it changes there and arrives here at the next sign-in.
   db()
     .prepare(
@@ -156,7 +175,7 @@ const CHALLENGE = /^[A-Za-z0-9_-]{43}$/
 
 /**
  * The zyx app's sign-in page, GET: the person signs in here if they have not, then sees one
- * button. POST (that button, from this site only): a one-time code for the app's own scheme.
+ * button. POST (that button, from this site only): a one-time code at APP_CALLBACK_PATH.
  */
 export async function appLink(req: Request): Promise<Response> {
   const url = new URL(req.url)
@@ -169,26 +188,19 @@ export async function appLink(req: Request): Promise<Response> {
   const hash =
     token && token.length <= 128 ? sha256(token).toString("hex") : null
   const who = hash ? await login(hash, "web") : null
-  if (!who || !hash) {
-    // Back here after auth.zyx.tw, through finishSignIn.
-    const headers = new Headers({
-      location: "/auth/start",
-      "cache-control": "no-store",
-    })
-    headers.append(
-      "set-cookie",
-      nextCookie(`${APP_LINK}?challenge=${challenge}`, 300)
-    )
-    return new Response(null, { status: 303, headers })
-  }
+  if (!who || !hash) return startAppSignIn(challenge)
   if (req.method === "GET") return confirmPage(challenge)
   if (req.headers.get("origin") !== config().origin)
     return new Response(null, { status: 403 })
+  // Read again: a sign-out may have landed while auth.zyx.tw was asked.
   const row = db()
     .prepare("select sid, expires_at from logins where token_hash = ?")
-    .get(hash) as { sid: string; expires_at: number }
+    .get(hash) as { sid: string; expires_at: number } | undefined
   const now = Date.now()
+  if (!row || row.expires_at <= now) return startAppSignIn(challenge)
   for (const [k, c] of codes) if (c.expiresAt < now) codes.delete(k)
+  // 60 seconds of codes; more than this is someone pressing the button in a loop.
+  if (codes.size >= 1000) return new Response(null, { status: 429 })
   const code = randomBytes(32).toString("base64url")
   codes.set(sha256(code).toString("hex"), {
     challenge,
@@ -200,7 +212,7 @@ export async function appLink(req: Request): Promise<Response> {
   return new Response(null, {
     status: 303,
     headers: {
-      location: `${APP_CALLBACK}?code=${code}`,
+      location: `${config().origin}${APP_CALLBACK_PATH}?code=${code}`,
       "cache-control": "no-store",
     },
   })
@@ -246,7 +258,7 @@ export function appToken(
   const token = randomBytes(32).toString("base64url")
   db()
     .prepare(
-      "insert into logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'app')"
+      "insert into app_logins (token_hash, sid, user_id, created_at, expires_at) values (?, ?, ?, ?, ?)"
     )
     .run(sha256(token).toString("hex"), c.sid, c.userId, now, c.loginExpires)
   return { token, expires_at: c.loginExpires }
@@ -258,7 +270,7 @@ export function appSignOut(req: Request): boolean {
   if (!header?.startsWith("Bearer ") || header.length > 200) return false
   return (
     db()
-      .prepare("delete from logins where token_hash = ? and kind = 'app'")
+      .prepare("delete from app_logins where token_hash = ?")
       .run(sha256(header.slice(7)).toString("hex")).changes > 0
   )
 }

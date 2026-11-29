@@ -85,8 +85,15 @@ const STEPS = [
      updated_at integer not null
    );
    create index shares_trip on shares(trip_id, created_at);`,
-  // A sign-in is a page's cookie or the zyx app's bearer token; neither is taken as the other.
-  `alter table logins add column kind text not null default 'web';`,
+  // The zyx app's bearer tokens, apart from the pages' cookies: a release that predates this
+  // table never reads it, so after a rollback an app token is no cookie.
+  `create table app_logins (
+     token_hash text primary key,
+     sid text not null,
+     user_id text not null references users(id),
+     created_at integer not null,
+     expires_at integer not null
+   );`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }
