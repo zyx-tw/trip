@@ -125,7 +125,7 @@ const STEPS = [
      check (trip_id is not null or user_id is not null)
    );
    insert into places_next (id, trip_id, user_id, country, day, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, created_at, updated_at)
-     select p.id, case when p.day is null then null else p.trip_id end, case when p.day is null then 'owner' else null end,
+     select p.id, case when p.day is null then null else p.trip_id end, case when p.day is null then coalesce((select s.user_id from shares s, json_each(s.places) j where j.value = p.id limit 1), 'owner') else null end,
        t.country, p.day, p.position, p.time, p.until, p.name, p.name_zh, p.category, p.lat, p.lng, p.address, p.note, p.url,
        p.google_place_id, p.apple_place_id, p.photos, p.pages, p.attendees, p.created_at, p.updated_at
      from places p join trips t on t.id = p.trip_id;

@@ -236,7 +236,7 @@ export function getTrip(id: string, who: Viewer = OWNER_VIEWER): TripWithPlaces 
     .all(id)
     .map((r) => toPlace(r, people))
   const saved = db()
-    .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by created_at")
+    .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by position, created_at")
     .all(who.id, trip.country)
     .map((r) => toPlace(r, people))
   return { ...trip, members: members(id), places: [...planned, ...saved] }
@@ -406,6 +406,10 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
       const lng = coord(item.lng, `${at}.lng`, 180)
       if (!name || lat === undefined || lng === undefined)
         throw new InputError(`${at} needs name, lat and lng`)
+      if (!trip && item.day != null)
+        throw new InputError(`${at}.day needs trip; leave both out to save the place`)
+      if (item.day == null && item.until != null)
+        throw new InputError(`${at}.until needs day`)
       const day = !trip || item.day === null ? null : (date(item.day, `${at}.day`) ?? null)
       if (trip) checkDay(trip, day)
       const until = day ? (date(item.until, `${at}.until`) ?? null) : null

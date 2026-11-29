@@ -247,8 +247,9 @@ function unlink(note: string): string {
   return note
 }
 
-/** The person's saved places and the places planned on the trips they see. */
+/** The person's saved places, and for the owner the places planned on trips; a member keeps their own copy. */
 function known(who: Viewer): Place[] {
+  if (!who.owner) return listSaved(who)
   const planned = listTrips(who).flatMap(
     (t) => getTrip(t.id, who)?.places.filter((p) => p.tripId) ?? []
   )

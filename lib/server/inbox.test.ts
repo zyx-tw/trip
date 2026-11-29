@@ -149,3 +149,8 @@ test("another person's saved place answers like a missing one", async () => {
   expect(visibleTo(url, mika)).toBe(true)
   expect(trips.updatePlace({ id: hers.id, note: "mine" }, mika).note).toBe("mine")
 })
+
+test("a saved place takes no dates", () => {
+  expect(() => trips.addPlaces(null, [{ name: "x", lat: 1, lng: 1, country: "jp", day: "2027-01-05" }], owner)).toThrow("needs trip")
+  expect(() => trips.addPlaces("tokyo", [{ name: "x", lat: 1, lng: 1, until: "2027-01-06" }], owner)).toThrow("until needs day")
+})
