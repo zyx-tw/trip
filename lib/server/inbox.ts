@@ -53,6 +53,11 @@ const Picked = z.object({
         address: z
           .string()
           .describe("The street address when the text gives one, else empty."),
+        area: z
+          .string()
+          .describe(
+            "The neighborhood or city the text puts the place in, as written in the country, for example 秋葉原; empty when it says none."
+          ),
         country: z
           .string()
           .describe(
@@ -271,6 +276,24 @@ const PAGE_LABEL: [RegExp, string][] = [
   [/^(www\.)?threads\.(com|net)$/, "Threads"],
 ]
 
+/** The model's pick of the places in a post, with its usage. */
+export async function pickPlaces(ai: Anthropic, body: string, model = "claude-opus-5-5") {
+  const res = await ai.beta.messages.parse({
+    model,
+    max_tokens: 4000,
+    ...(model.startsWith("claude-haiku")
+      ? {}
+      : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+    output_config: { effort: "low", format: betaZodOutputFormat(Picked) },
+    // Only the instructions repeat between shares; each post differs, so caching it would only cost.
+    system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+    messages: [{ role: "user", content: `<post>\n${body}\n</post>` }],
+  })
+  if (res.stop_reason === "refusal")
+    throw new InputError("the model declined to read this post")
+  return res
+}
+
 /** Adds the places it finds to ids as it goes, so a failure halfway still reports them. */
 async function read(id: string, ids: string[]): Promise<string[]> {
   const share = db()
@@ -309,22 +332,7 @@ async function read(id: string, ids: string[]): Promise<string[]> {
   const body = parts.filter(Boolean).join("\n\n").slice(0, MAX_TEXT)
   if (!body) throw new InputError("the post has no text to read")
 
-  const res = await ai.beta.messages.parse({
-    model: "claude-opus-5-5",
-    max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "low", format: betaZodOutputFormat(Picked) },
-    system: SYSTEM,
-    messages: [
-      {
-        role: "user",
-        content: `<post>\n${body}\n</post>`,
-      },
-    ],
-  })
-  if (res.stop_reason === "refusal")
-    throw new InputError("the model declined to read this post")
+  const res = await pickPlaces(ai, body)
   const picked = res.parsed_output?.places ?? []
   if (!picked.length) throw new InputError("no places in this post")
 
@@ -337,7 +345,7 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       skipped.push(`${p.name}: no country`)
       continue
     }
-    const found = await locate(p.name, p.address, code)
+    const found = await locate(p.name, p.address, p.area, code)
     if (!found) {
       skipped.push(`${p.name}: not found on the map`)
       continue
@@ -406,19 +414,26 @@ async function read(id: string, ids: string[]): Promise<string[]> {
 }
 
 /**
- * Where a place is. The name finds the business and its ids; an address, when
+ * Where a place is. The name finds the business and its ids; the area the post names
+ * picks among businesses of that name; an address, when
  * the post gives one, picks the branch at that address, or stands in when the
  * name finds nothing near it.
  */
 async function locate(
   name: string,
   address: string,
+  area: string,
   countryCode: string
 ): Promise<Found | null> {
   const at =
     address && isAddress(address)
       ? (await findPlace(address, countryCode)).places[0]
       : undefined
+  if (!at && area) {
+    // The name alone finds the most famous business of that name; the area finds the one the post means.
+    const { places } = await findPlace(`${name} ${area}`.slice(0, 200), countryCode)
+    if (places[0]) return places[0]
+  }
   const { places } = await findPlace(name, countryCode, at)
   if (!at) return places[0] ?? null
   return places.find((f) => meters(f, at) <= 300) ?? at
