@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { placeEmoji } from "../emoji"
 import { COUNTRIES } from "../countries"
 import {
   CATEGORIES,
@@ -67,7 +68,12 @@ const names = () =>
     (db().prepare("select id, name from users").all() as { id: string; name: string }[]).map((u) => [u.id, u.name])
   )
 
-const toPlace = (r: Row, people = names()): Place => ({
+const toPlace = (r: Row, people = names()): Place => {
+  const place = toPlaceRow(r, people)
+  return { ...place, emoji: placeEmoji(place) }
+}
+
+const toPlaceRow = (r: Row, people: Map<string, string>): Omit<Place, "emoji"> => ({
   id: String(r.id),
   tripId: r.trip_id == null ? null : String(r.trip_id),
   country: String(r.country),

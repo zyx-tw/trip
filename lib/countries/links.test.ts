@@ -15,6 +15,7 @@ const place: Place = {
   name: "ひみつ堂",
   nameZh: "祕密堂",
   category: "sweets",
+  emoji: "🍰",
   lat: 35.727333,
   lng: 139.766617,
   address: "東京都台東区谷中3-11-18",

@@ -69,6 +69,8 @@ export type Place = {
   /** The name in Traditional Chinese, empty when it is the same. */
   nameZh: string
   category: Category
+  /** Its dish when the name or note names one, else its category's emoji. */
+  emoji: string
   lat: number
   lng: number
   address: string

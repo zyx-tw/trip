@@ -14,6 +14,7 @@ const place: Place = {
   name: "マミーズ・アン・スリール 谷中店",
   nameZh: "Mammies 蘋果派",
   category: "sweets",
+  emoji: "🍰",
   lat: 0,
   lng: 0,
   address: "東京都台東区谷中3-8-7",

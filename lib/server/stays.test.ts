@@ -19,6 +19,7 @@ const place = (
   name: id,
   nameZh: "",
   category: "other",
+  emoji: "📍",
   lat: 0,
   lng: 0,
   address: "",

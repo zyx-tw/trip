@@ -18,7 +18,7 @@ import { Attendees, PlaceDetail, PlaceLinks } from "@/components/place-detail"
 import { country } from "@/lib/countries"
 import { daysOf, formatDay, formatRange } from "@/lib/dates"
 import { matches } from "@/lib/search"
-import { CATEGORY_EMOJI, type Leg, type TripWithPlaces } from "@/lib/types"
+import type { Leg, TripWithPlaces } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 import type { Line, Pin } from "./trip-map"
@@ -111,7 +111,7 @@ export function TripView({ initial }: { initial: TripWithPlaces }) {
     () =>
       visible.map((p) => ({
         ...p,
-        emoji: CATEGORY_EMOJI[p.category],
+        emoji: p.emoji,
       })),
     [visible]
   )
@@ -224,7 +224,7 @@ export function TripView({ initial }: { initial: TripWithPlaces }) {
                       }
                     >
                       <span aria-hidden className="w-6 shrink-0">
-                        {CATEGORY_EMOJI[place.category]}
+                        {place.emoji}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span lang="ja">{place.name}</span>
@@ -347,7 +347,7 @@ function PlaceCard({
   return (
     <span className="flex min-w-0 gap-3">
       <span aria-hidden className="w-6 shrink-0">
-        {CATEGORY_EMOJI[place.category]}
+        {place.emoji}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span lang="ja" className="truncate">
