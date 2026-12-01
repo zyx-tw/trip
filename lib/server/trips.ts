@@ -43,7 +43,7 @@ function changed(tripId: string | null, savedBy: string | null = null) {
 }
 
 /** The trips a person is on: every trip for the owner, else those they are a member of. */
-function tripsOf(userId: string): string[] {
+export function tripsOf(userId: string): string[] {
   const rows =
     userId === OWNER_VIEWER.id
       ? db().prepare("select id from trips").all()
@@ -292,14 +292,18 @@ export function getTrip(
     trip.areaBox
       ? db()
         .prepare(
-          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? order by position, created_at`
+          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at`
         )
-        .all(...ids, s, n, w, e)
+        .all(...ids, s, n, w, e, who.id, trip.country)
     : db()
         .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at`)
         .all(...ids, trip.country)
   ) as Row[]
-  return { ...trip, members: team, places: [...planned, ...together(rows, who, people)], you: who.id }
+  // The agent edits rows: it gets the viewer's own saved rows one by one, as before grouping.
+  const saved = everything
+    ? rows.filter((r) => String(r.user_id) === who.id).map((r) => toPlace(r, people))
+    : together(rows, who, people)
+  return { ...trip, members: team, places: [...planned, ...saved], you: who.id }
 }
 
 /** A name as it compares: width, case and spaces do not count. */
@@ -330,12 +334,16 @@ function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[
   for (const row of rows) {
     const place = toPlace(row, people)
     const user = String(row.user_id)
-    const group = groups.find((g) => g.places.some((p) => samePlace(p, place)))
-    if (group) {
-      group.places.push(place)
-      group.users.push(user)
-      group.at.push([Number(row.created_at), Number(row.seq)])
-    } else groups.push({ places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] })
+    // A row may match several groups (one by Google id, one by Apple id): they are one place.
+    const matched = groups.filter((g) => g.places.some((p) => samePlace(p, place)))
+    const group = { places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] as [number, number][] }
+    for (const g of matched) {
+      group.places.push(...g.places)
+      group.users.push(...g.users)
+      group.at.push(...g.at)
+      groups.splice(groups.indexOf(g), 1)
+    }
+    groups.push(group)
   }
   return groups.map((g) => {
     const order = g.at.map((_, i) => i).sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
@@ -445,11 +453,16 @@ export function saveTrip(input: Row): Trip {
         now,
         id
       )
-      // Places on days the trip no longer has go back to the owner's saved places, so none disappear.
-      d.prepare(
-        "update places set trip_id = null, user_id = ?, day = null, until = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
-      ).run(OWNER_VIEWER.id, now, id, next.startDate, next.endDate)
-      emit(saved(OWNER_VIEWER.id))
+      // Places on days the trip no longer has go back to saved places, so none disappear: a place one
+      // person alone went to goes back to theirs, any other to the owner's.
+      const back = d
+        .prepare(
+          `update places set trip_id = null, day = null, until = null, attendees = '[]', updated_at = ?,
+             user_id = case when json_array_length(attendees) = 1 then json_extract(attendees, '$[0]') else ? end
+           where trip_id = ? and (day < ? or day > ?) returning user_id`
+        )
+        .all(now, OWNER_VIEWER.id, id, next.startDate, next.endDate)
+      for (const user of new Set([OWNER_VIEWER.id, ...back.map((r) => String(r.user_id))])) emit(saved(user))
       d.exec("commit")
     } catch (error) {
       d.exec("rollback")
@@ -765,7 +778,12 @@ export function changeMine(tripId: unknown, id: unknown, input: Row, who: Viewer
   checkDay(trip, day)
   const time = input.time === undefined ? (row.time == null ? null : String(row.time)) : (clock(input.time, "time") ?? null)
   const position = typeof input.position === "number" ? Math.trunc(input.position) : Number(row.position)
-  db().prepare("update places set day = ?, time = ?, position = ?, updated_at = ? where id = ?").run(day, time, position, Date.now(), row.id as string)
+  // A stay keeps its nights: check-out moves with check-in.
+  const shift = (d: string, by: number) => new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10)
+  const nights = row.until == null ? null : (Date.parse(`${row.until}T00:00:00Z`) - Date.parse(`${row.day}T00:00:00Z`)) / 86_400_000
+  const until = nights == null ? null : shift(day, nights)
+  if (until) checkDay(trip, until)
+  db().prepare("update places set day = ?, until = ?, time = ?, position = ?, updated_at = ? where id = ?").run(day, until, time, position, Date.now(), row.id as string)
   changed(trip.id)
   return toPlace(db().prepare("select * from places where id = ?").get(row.id as string) as Row)
 }

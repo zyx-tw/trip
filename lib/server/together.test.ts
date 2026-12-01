@@ -114,3 +114,46 @@ test("2 branches of a chain with the same name stay 2 places", () => {
   save(owner, { name: "一蘭 新宿店", lat: 35.6915, lng: 139.7013, google_place_id: "g-ichiran-b" })
   expect(trips.getTrip("tokyo", owner)!.places.filter((p) => p.name === "一蘭 新宿店").length).toBe(2)
 })
+
+test("a photo shows only where the trip shows its place", () => {
+  const ren = { id: "u-ren", owner: false }
+  const sora = { id: "u-sora", owner: false }
+  trips.setMembers("tokyo", ["u-ren", "u-sora"])
+  trips.addPlaces("tokyo", [
+    { name: "Ren だけ", lat: 35.69, lng: 139.7, day: "2027-01-05", attendees: ["u-ren"], photos: ["https://example.com/ren-own.jpg"] },
+  ])
+  save(ren, { name: "Ren 台北", lat: 25.03, lng: 121.53, country: "tw", photos: ["https://example.com/ren-tw.jpg"] })
+  expect(visibleTo("https://example.com/ren-own.jpg", ren)).toBe(true)
+  expect(visibleTo("https://example.com/ren-own.jpg", sora)).toBe(false)
+  expect(visibleTo("https://example.com/ren-tw.jpg", ren)).toBe(true)
+  expect(visibleTo("https://example.com/ren-tw.jpg", sora)).toBe(false)
+  expect(visibleTo("https://example.com/ren-tw.jpg", owner)).toBe(false)
+  trips.setMembers("tokyo", ["u-ren"])
+})
+
+test("a stay keeps its nights when its person moves it", () => {
+  const ren = { id: "u-ren", owner: false }
+  const [stay] = trips.addPlaces("tokyo", [
+    { name: "Ren の宿", category: "hotel", lat: 35.69, lng: 139.7, day: "2027-01-05", until: "2027-01-07", attendees: ["u-ren"] },
+  ])
+  expect(trips.changeMine("tokyo", stay.id, { day: "2027-01-06" }, ren)).toMatchObject({ day: "2027-01-06", until: "2027-01-08" })
+  expect(() => trips.changeMine("tokyo", stay.id, { day: "2027-01-10" }, ren)).toThrow()
+  trips.dropMine("tokyo", stay.id, ren)
+})
+
+test("a place saved with a Google id, then an Apple id, then both, is one place", () => {
+  save(owner, { name: "Bear Pond", lat: 35.6611, lng: 139.6676, google_place_id: "g-bear" })
+  save({ id: "u-ren", owner: false }, { name: "ベアポンド", lat: 35.6612, lng: 139.6677, apple_place_id: "a-bear" })
+  save(owner, { name: "Bear Pond Espresso", lat: 35.6611, lng: 139.6676, google_place_id: "g-bear", apple_place_id: "a-bear" })
+  const bear = trips.getTrip("tokyo", owner)!.places.filter((p) => p.googlePlaceId === "g-bear" || p.applePlaceId === "a-bear")
+  expect(bear.length).toBe(1)
+  expect(bear[0].savers!.map((s) => s.id).sort()).toEqual(["owner", "u-ren"])
+})
+
+test("shortening a trip sends a place one person alone went to back to their saved places", () => {
+  const ren = { id: "u-ren", owner: false }
+  const [late] = trips.addPlaces("tokyo", [{ name: "Ren 最後", lat: 35.7, lng: 139.7, day: "2027-01-11", attendees: ["u-ren"] }])
+  trips.saveTrip({ id: "tokyo", title: "東京", country: "jp", start_date: "2027-01-04", end_date: "2027-01-10" })
+  expect(trips.listSaved(ren).some((p) => p.id === late.id)).toBe(true)
+  expect(trips.listSaved(owner).some((p) => p.id === late.id)).toBe(false)
+})
