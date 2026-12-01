@@ -292,11 +292,11 @@ export function getTrip(
     trip.areaBox
       ? db()
         .prepare(
-          `select * from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? order by position, created_at`
+          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? order by position, created_at`
         )
         .all(...ids, s, n, w, e)
     : db()
-        .prepare(`select * from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at`)
+        .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at`)
         .all(...ids, trip.country)
   ) as Row[]
   return { ...trip, members: team, places: [...planned, ...together(rows, who, people)], you: who.id }
@@ -325,7 +325,8 @@ export function samePlace(a: Place, b: Place) {
  * it, else the first one saved, and lists who saved it in the order they did.
  */
 function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[] {
-  const groups: { places: Place[]; users: string[]; at: number[] }[] = []
+  // When they saved it: the time, then the row's order for 2 saves in the same millisecond.
+  const groups: { places: Place[]; users: string[]; at: [number, number][] }[] = []
   for (const row of rows) {
     const place = toPlace(row, people)
     const user = String(row.user_id)
@@ -333,11 +334,11 @@ function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[
     if (group) {
       group.places.push(place)
       group.users.push(user)
-      group.at.push(Number(row.created_at))
-    } else groups.push({ places: [place], users: [user], at: [Number(row.created_at)] })
+      group.at.push([Number(row.created_at), Number(row.seq)])
+    } else groups.push({ places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] })
   }
   return groups.map((g) => {
-    const order = g.at.map((_, i) => i).sort((x, y) => g.at[x] - g.at[y])
+    const order = g.at.map((_, i) => i).sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
     const mine = g.users.indexOf(who.id)
     const shown = g.places[mine >= 0 ? mine : order[0]]
     const savers = [...new Set(order.map((i) => g.users[i]))].map((id) => ({ id, name: people.get(id) ?? id }))
