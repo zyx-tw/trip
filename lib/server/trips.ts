@@ -299,7 +299,7 @@ export function getTrip(
         .prepare(`select * from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at`)
         .all(...ids, trip.country)
   ) as Row[]
-  return { ...trip, members: team, places: [...planned, ...together(rows, who, people)] }
+  return { ...trip, members: team, places: [...planned, ...together(rows, who, people)], you: who.id }
 }
 
 /** A name as it compares: width, case and spaces do not count. */

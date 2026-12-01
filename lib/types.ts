@@ -114,7 +114,8 @@ export type Trip = {
 }
 
 /** A trip with its places and the people who may see it, the owner first. */
-export type TripWithPlaces = Trip & { members: Person[]; places: Place[] }
+/** A trip as one person sees it; `you` is their user id, to tell their own places apart. */
+export type TripWithPlaces = Trip & { members: Person[]; places: Place[]; you: string }
 
 /** One way to get from a place to the next one on the same day. */
 export type Leg = {
