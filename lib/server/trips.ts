@@ -459,7 +459,7 @@ export function saveTrip(input: Row): Trip {
       // person alone went to goes back to theirs, any other to the owner's.
       const back = d
         .prepare(
-          `update places set trip_id = null, day = null, until = null, attendees = '[]', updated_at = ?,
+          `update places set trip_id = null, day = null, until = null, updated_at = ?,
              user_id = case when json_array_length(attendees) = 1 then json_extract(attendees, '$[0]') else ? end
            where trip_id = ? and (day < ? or day > ?) returning user_id`
         )
@@ -783,8 +783,8 @@ export function changeMine(tripId: unknown, id: unknown, input: Row, who: Viewer
   // A stay keeps its nights: check-out moves with check-in.
   const shift = (d: string, by: number) => new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10)
   const nights = row.until == null ? null : (Date.parse(`${row.until}T00:00:00Z`) - Date.parse(`${row.day}T00:00:00Z`)) / 86_400_000
-  const until = nights == null ? null : shift(day, nights)
-  if (until) checkDay(trip, until)
+  const until = nights == null ? null : day === String(row.day) ? String(row.until) : shift(day, nights)
+  if (until && day !== String(row.day)) checkDay(trip, until)
   db().prepare("update places set day = ?, until = ?, time = ?, position = ?, updated_at = ? where id = ?").run(day, until, time, position, Date.now(), row.id as string)
   changed(trip.id)
   return toPlace(db().prepare("select * from places where id = ?").get(row.id as string) as Row)
@@ -807,7 +807,11 @@ export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
     // A retry: the trip now shows the person's own copy instead of the co-traveler's row they named.
     const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id is null").get(id) : undefined
     const team = members(trip.id).map((m) => m.id)
-    const mine = row && team.includes(String(row.user_id))
+    const [s, w, n, e] = trip.areaBox ?? [0, 0, 0, 0]
+    const inside = (r: Row) =>
+      String(r.country) === trip.country &&
+      (!trip.areaBox || (Number(r.lat) >= s && Number(r.lat) <= n && Number(r.lng) >= w && Number(r.lng) <= e))
+    const mine = row && team.includes(String(row.user_id)) && inside(row as Row)
       ? shown.find((p) => p.savers?.some((s) => s.id === who.id) && samePlace(p, toPlace(row as Row)))
       : undefined
     if (mine) return mine

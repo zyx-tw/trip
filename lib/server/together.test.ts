@@ -157,3 +157,13 @@ test("shortening a trip sends a place one person alone went to back to their sav
   expect(trips.listSaved(ren).some((p) => p.id === late.id)).toBe(true)
   expect(trips.listSaved(owner).some((p) => p.id === late.id)).toBe(false)
 })
+
+test("changing only the time of a stay that runs past a shortened trip still works", () => {
+  const ren = { id: "u-ren", owner: false }
+  const [stay] = trips.addPlaces("tokyo", [
+    { name: "Ren の長い宿", category: "hotel", lat: 35.69, lng: 139.7, day: "2027-01-08", until: "2027-01-10", attendees: ["u-ren"] },
+  ])
+  trips.saveTrip({ id: "tokyo", title: "東京", country: "jp", start_date: "2027-01-04", end_date: "2027-01-09" })
+  expect(trips.changeMine("tokyo", stay.id, { time: "15:00" }, ren)).toMatchObject({ day: "2027-01-08", until: "2027-01-10", time: "15:00" })
+  trips.dropMine("tokyo", stay.id, ren)
+})
