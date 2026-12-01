@@ -269,7 +269,7 @@ function unlink(note: string): string {
 function known(who: Viewer): Place[] {
   if (!who.owner) return listSaved(who)
   const planned = listTrips(who).flatMap(
-    (t) => getTrip(t.id, who)?.places.filter((p) => p.tripId) ?? []
+    (t) => getTrip(t.id, who, { everything: true })?.places.filter((p) => p.tripId) ?? []
   )
   return [...listSaved(who), ...planned]
 }

@@ -25,13 +25,20 @@ const loading = (g.tripPhotos ??= new Map())
 
 /** True when a place on a trip this person may see, or one they saved, lists the address as a photo. */
 export function visibleTo(url: string, who: { id: string; owner: boolean }) {
+  // The owner is on every trip, so sees every member's saved places too.
   if (who.owner)
-    return listedFor(url, "trip_id is not null or user_id = ?", who.id)
+    return listedFor(url, "trip_id is not null or user_id = ? or user_id in (select user_id from trip_members)", who.id)
   const rows = db()
     .prepare(
-      "select photos from places where instr(photos, ?) > 0 and (trip_id in (select trip_id from trip_members where user_id = ?) or (trip_id is null and user_id = ?))"
+      // A trip they are on, their own saved places, and those of the people they travel with,
+      // which their trips show (the owner is on every trip).
+      `select photos from places where instr(photos, ?) > 0 and (
+         trip_id in (select trip_id from trip_members where user_id = ?)
+         or (trip_id is null and user_id in (
+           select ? union select 'owner' where exists (select 1 from trip_members where user_id = ?)
+           union select m.user_id from trip_members m join trip_members mine on mine.trip_id = m.trip_id where mine.user_id = ?)))`
     )
-    .all(JSON.stringify(url).slice(1, -1), who.id, who.id) as { photos: string }[]
+    .all(JSON.stringify(url).slice(1, -1), who.id, who.id, who.id, who.id) as { photos: string }[]
   return rows.some((r) => (JSON.parse(r.photos) as string[]).includes(url))
 }
 

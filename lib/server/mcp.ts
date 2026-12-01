@@ -51,7 +51,8 @@ const placeFields = {
 
 /** Each place with the map links the trip's country uses. */
 function withLinks(tripId: string) {
-  const trip = getTrip(tripId)
+  // The agent works on the whole plan, everyone's places.
+  const trip = getTrip(tripId, OWNER_VIEWER, { everything: true })
   if (!trip) throw new InputError(`no trip "${tripId}"; list_trips shows the ids`)
   const c = country(trip.country)
   return { ...trip, places: trip.places.map((p) => ({ ...p, links: c.placeLinks(p) })) }

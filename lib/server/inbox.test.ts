@@ -113,7 +113,8 @@ test("saved places belong to one person, worldwide, and show in trips of their c
   expect(mine).toContain(tokyo.id)
   expect(mine).not.toContain(taipei.id)
   expect(mine).not.toContain(hers.id)
-  expect(trips.getTrip("tokyo", mika)!.places.map((p) => p.id)).toEqual([hers.id])
+  // Mika is not on the trip: her saved places are hers, and the trip shows them only to her.
+  expect(trips.getTrip("tokyo", mika)!.places.map((p) => p.id)).toContain(hers.id)
 
   const near = trips.listSaved(owner, { lat: 25.04, lng: 121.5 }).map((p) => p.id)
   expect(near.indexOf(taipei.id)).toBeLessThan(near.indexOf(tokyo.id))

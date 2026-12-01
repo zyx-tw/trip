@@ -86,6 +86,11 @@ export type Place = {
   pages: PageLink[]
   /** Who goes; empty means everyone on the trip. */
   attendees: Person[]
+  /**
+   * For a saved place: everyone on the trip who saved it, the same place saved twice counting once.
+   * Absent on a planned place and on a person's own list.
+   */
+  savers?: Person[]
 }
 
 /** Someone who signed in through auth.zyx.tw. The owner's id is "owner". */
