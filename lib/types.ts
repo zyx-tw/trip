@@ -86,6 +86,11 @@ export type Place = {
   pages: PageLink[]
   /** Who goes; empty means everyone on the trip. */
   attendees: Person[]
+  /**
+   * For a saved place: everyone on the trip who saved it, the same place saved twice counting once.
+   * Absent on a planned place and on a person's own list.
+   */
+  savers?: Person[]
 }
 
 /** Someone who signed in through auth.zyx.tw. The owner's id is "owner". */
@@ -109,7 +114,8 @@ export type Trip = {
 }
 
 /** A trip with its places and the people who may see it, the owner first. */
-export type TripWithPlaces = Trip & { members: Person[]; places: Place[] }
+/** A trip as one person sees it; `you` is their user id, to tell their own places apart. */
+export type TripWithPlaces = Trip & { members: Person[]; places: Place[]; you: string }
 
 /** One way to get from a place to the next one on the same day. */
 export type Leg = {

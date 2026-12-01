@@ -35,6 +35,7 @@ const place = (
 const trip: TripWithPlaces = {
   id: "t",
   title: "t",
+  you: "owner",
   country: "jp",
   startDate: "2027-01-04",
   endDate: "2027-01-11",

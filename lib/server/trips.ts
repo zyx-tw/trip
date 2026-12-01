@@ -25,12 +25,30 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
  * background, so the page finds them cached instead of waiting on the routers.
  */
 function changed(tripId: string | null, savedBy: string | null = null) {
-  if (!tripId) return emit(saved(savedBy ?? OWNER_VIEWER.id))
+  if (!tripId) {
+    const who = savedBy ?? OWNER_VIEWER.id
+    emit(saved(who))
+    // Saved places show on the trips of everyone the person travels with.
+    for (const trip of tripsOf(who)) emit(trip)
+    return
+  }
   emit(tripId)
   setTimeout(() => {
-    const trip = getTrip(tripId)
-    if (trip) tripLegs(trip).catch(() => {})
+    // Each person sees the shared plan and their own, so each has their own walks and rides.
+    for (const person of members(tripId)) {
+      const trip = getTrip(tripId, { id: person.id, owner: person.id === OWNER_VIEWER.id })
+      if (trip) tripLegs(trip).catch(() => {})
+    }
   }, 0)
+}
+
+/** The trips a person is on: every trip for the owner, else those they are a member of. */
+export function tripsOf(userId: string): string[] {
+  const rows =
+    userId === OWNER_VIEWER.id
+      ? db().prepare("select id from trips").all()
+      : db().prepare("select trip_id as id from trip_members where user_id = ?").all(userId)
+  return rows.map((r) => String(r.id))
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,47}$/
@@ -247,10 +265,15 @@ function members(tripId: string): Person[] {
 }
 
 /**
- * The trip with its planned places, then the viewer's saved places in the trip's country, so the
- * page and the app list them with the trip. Saved places are the viewer's own, not the trip's.
+ * The trip as one person sees it: the shared plan (places for everyone) and the places they go to
+ * themselves, then what everyone on the trip saved in its country, the same place saved by several
+ * people shown once with all of them. `everything` keeps every planned place, for the owner's agent.
  */
-export function getTrip(id: string, who: Viewer = OWNER_VIEWER): TripWithPlaces | null {
+export function getTrip(
+  id: string,
+  who: Viewer = OWNER_VIEWER,
+  { everything = false }: { everything?: boolean } = {}
+): TripWithPlaces | null {
   const row = db().prepare("select * from trips where id = ?").get(id)
   if (!row) return null
   const trip = toTrip(row)
@@ -259,19 +282,79 @@ export function getTrip(id: string, who: Viewer = OWNER_VIEWER): TripWithPlaces 
     .prepare("select * from places where trip_id = ? order by day, position, created_at")
     .all(id)
     .map((r) => toPlace(r, people))
+    .filter((p) => everything || p.attendees.length === 0 || p.attendees.some((a) => a.id === who.id))
+  const team = members(id)
+  // The viewer's own saved places too, also while they are not (or no longer) on the trip.
+  const ids = [...new Set([...team.map((m) => m.id), who.id])]
+  const among = ids.map(() => "?").join(", ")
   const [s, w, n, e] = trip.areaBox ?? [0, 0, 0, 0]
-  const saved = (
+  const rows = (
     trip.areaBox
       ? db()
         .prepare(
-          "select * from places where trip_id is null and user_id = ? and lat between ? and ? and lng between ? and ? order by position, created_at"
+          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at, rowid`
         )
-        .all(who.id, s, n, w, e)
+        .all(...ids, s, n, w, e, who.id, trip.country)
     : db()
-        .prepare("select * from places where trip_id is null and user_id = ? and country = ? order by position, created_at")
-        .all(who.id, trip.country)
-  ).map((r) => toPlace(r, people))
-  return { ...trip, members: members(id), places: [...planned, ...saved] }
+        .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at, rowid`)
+        .all(...ids, trip.country)
+  ) as Row[]
+  // The agent edits rows: it gets the viewer's own saved rows one by one, as before grouping.
+  const saved = everything
+    ? rows.filter((r) => String(r.user_id) === who.id).map((r) => toPlace(r, people))
+    : together(rows, who, people)
+  return { ...trip, members: team, places: [...planned, ...saved], you: who.id }
+}
+
+/** A name as it compares: width, case and spaces do not count. */
+const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[\s・·\-‐－]/g, "")
+
+/**
+ * The same place, saved by 2 people: the same Google or Apple business, or the same name close by.
+ * Distance alone is no match: a shop and the station beside it are tens of meters apart.
+ */
+export function samePlace(a: Place, b: Place) {
+  if (a.googlePlaceId && a.googlePlaceId === b.googlePlaceId) return true
+  if (a.applePlaceId && a.applePlaceId === b.applePlaceId) return true
+  // 2 branches of a chain share a name: different business ids are different places.
+  if (a.googlePlaceId && b.googlePlaceId) return false
+  if (a.applePlaceId && b.applePlaceId) return false
+  if (meters(a, b) > 300) return false
+  // A name of punctuation only says nothing: it matches no other.
+  const names = (p: Place) => [p.name, p.nameZh].map((x) => plain(x ?? "")).filter(Boolean)
+  return names(a).some((x) => names(b).includes(x))
+}
+
+/**
+ * Saved rows, one per person, grouped into places: each shows the viewer's own row when they saved
+ * it, else the first one saved, and lists who saved it in the order they did.
+ */
+function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[] {
+  // When they saved it: the time, then the row's order for 2 saves in the same millisecond.
+  const groups: { places: Place[]; users: string[]; at: [number, number][] }[] = []
+  for (const row of rows) {
+    const place = toPlace(row, people)
+    const user = String(row.user_id)
+    // A row may match several groups (one by Google id, one by Apple id): they are one place.
+    const matched = groups.filter((g) => g.places.some((p) => samePlace(p, place)))
+    const group = { places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] as [number, number][] }
+    // The joined place keeps the spot of the first group it joins, so the list keeps its order.
+    const at = matched.length ? groups.indexOf(matched[0]) : groups.length
+    for (const g of matched) {
+      group.places.unshift(...g.places)
+      group.users.unshift(...g.users)
+      group.at.unshift(...g.at)
+      groups.splice(groups.indexOf(g), 1)
+    }
+    groups.splice(at, 0, group)
+  }
+  return groups.map((g) => {
+    const order = g.at.map((_, i) => i).sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
+    const mine = g.users.indexOf(who.id)
+    const shown = g.places[mine >= 0 ? mine : order[0]]
+    const savers = [...new Set(order.map((i) => g.users[i]))].map((id) => ({ id, name: people.get(id) ?? id }))
+    return { ...shown, savers }
+  })
 }
 
 export const OWNER_VIEWER: Viewer = { id: "owner", owner: true }
@@ -373,11 +456,16 @@ export function saveTrip(input: Row): Trip {
         now,
         id
       )
-      // Places on days the trip no longer has go back to the owner's saved places, so none disappear.
-      d.prepare(
-        "update places set trip_id = null, user_id = ?, day = null, until = null, updated_at = ? where trip_id = ? and (day < ? or day > ?)"
-      ).run(OWNER_VIEWER.id, now, id, next.startDate, next.endDate)
-      emit(saved(OWNER_VIEWER.id))
+      // Places on days the trip no longer has go back to saved places, so none disappear: a place one
+      // person alone went to goes back to theirs, any other to the owner's.
+      const back = d
+        .prepare(
+          `update places set trip_id = null, day = null, until = null, updated_at = ?,
+             user_id = case when json_array_length(attendees) = 1 then json_extract(attendees, '$[0]') else ? end
+           where trip_id = ? and (day < ? or day > ?) returning user_id`
+        )
+        .all(now, OWNER_VIEWER.id, id, next.startDate, next.endDate)
+      for (const user of new Set([OWNER_VIEWER.id, ...back.map((r) => String(r.user_id))])) emit(saved(user))
       d.exec("commit")
     } catch (error) {
       d.exec("rollback")
@@ -619,4 +707,131 @@ export function deletePlaces(ids: unknown, who: Viewer = OWNER_VIEWER) {
     db().prepare("delete from places where id = ?").run(p.id)
   for (const tripId of new Set(places.map((p) => p.tripId))) changed(tripId, who.id)
   return { deleted: places.map((p) => p.id) }
+}
+
+/** Whether a person is on a trip: the owner is on every one. */
+function onTrip(tripId: string, who: Viewer) {
+  return (
+    who.owner ||
+    db().prepare("select 1 from trip_members where trip_id = ? and user_id = ?").get(tripId, who.id) !== undefined
+  )
+}
+
+/** The trip, when the person is on it; another trip answers like a missing one. */
+function tripFor(tripId: unknown, who: Viewer): Trip {
+  if (typeof tripId !== "string" || !onTrip(tripId, who)) throw new InputError(`no trip "${typeof tripId === "string" ? tripId : ""}"`)
+  return requireTrip(tripId)
+}
+
+/** A saved place the trip shows this person (theirs or a co-traveler's), by the id the trip gave it. */
+function savedOn(trip: Trip, id: unknown, who: Viewer): Place {
+  const place = getTrip(trip.id, who)!.places.find((p) => !p.tripId && p.id === id)
+  if (!place) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" on this trip`)
+  return place
+}
+
+const COLUMNS =
+  "country, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages"
+
+/** A copy of a place as a new row: planned on a trip for one person, or saved by one person. */
+function copy(from: string, to: { tripId: string | null; userId: string | null; day: string | null; attendees: string }) {
+  const id = newId()
+  const now = Date.now()
+  db()
+    .prepare(
+      `insert into places (id, trip_id, user_id, day, attendees, created_at, updated_at, ${COLUMNS})
+       select ?, ?, ?, ?, ?, ?, ?, ${COLUMNS} from places where id = ?`
+    )
+    .run(id, to.tripId, to.userId, to.day, to.attendees, now, now, from)
+  return id
+}
+
+/** A planned place that is this person's own (they alone go), on this trip; anything else answers like a missing one. */
+function mine(trip: Trip, id: unknown, who: Viewer): Row {
+  const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id = ?").get(id, trip.id) : undefined
+  if (!row || String(row.attendees) !== JSON.stringify([who.id])) throw new InputError(`no place "${typeof id === "string" ? id : ""}" of yours on this trip`)
+  return row as Row
+}
+
+/**
+ * Puts a saved place on a day of the trip, for this person alone; the saved place stays saved for
+ * everyone. Body fields: place (a saved place's id from the trip), day, and time if any.
+ */
+export function planSaved(tripId: unknown, input: Row, who: Viewer): Place {
+  const trip = tripFor(tripId, who)
+  const saved = savedOn(trip, input.place, who)
+  const day = date(input.day, "day")
+  if (!day) throw new InputError("day is required")
+  checkDay(trip, day)
+  const time = clock(input.time, "time") ?? null
+  const d = db()
+  const last = d.prepare("select max(position) as p from places where trip_id = ? and day = ?").get(trip.id, day) as { p: number | null }
+  const id = copy(saved.id, { tripId: trip.id, userId: null, day, attendees: JSON.stringify([who.id]) })
+  d.prepare("update places set position = ?, time = ?, until = null where id = ?").run((last.p ?? -1) + 1, time, id)
+  changed(trip.id)
+  return toPlace(d.prepare("select * from places where id = ?").get(id) as Row)
+}
+
+/** Moves or times one of this person's own planned places: day, time (null clears it), position. */
+export function changeMine(tripId: unknown, id: unknown, input: Row, who: Viewer): Place {
+  const trip = tripFor(tripId, who)
+  const row = mine(trip, id, who)
+  const day = input.day === undefined ? String(row.day) : date(input.day, "day")
+  if (!day) throw new InputError("day must be a day of the trip")
+  checkDay(trip, day)
+  const time = input.time === undefined ? (row.time == null ? null : String(row.time)) : (clock(input.time, "time") ?? null)
+  if (input.position !== undefined && !(Number.isSafeInteger(input.position) && Number(input.position) >= 0))
+    throw new InputError("position must be a whole number, 0 or more")
+  const position = input.position === undefined ? Number(row.position) : Number(input.position)
+  // A stay keeps its nights: check-out moves with check-in.
+  const shift = (d: string, by: number) => new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10)
+  const nights = row.until == null ? null : (Date.parse(`${row.until}T00:00:00Z`) - Date.parse(`${row.day}T00:00:00Z`)) / 86_400_000
+  const until = nights == null ? null : day === String(row.day) ? String(row.until) : shift(day, nights)
+  if (until && day !== String(row.day)) checkDay(trip, until)
+  db().prepare("update places set day = ?, until = ?, time = ?, position = ?, updated_at = ? where id = ?").run(day, until, time, position, Date.now(), row.id as string)
+  changed(trip.id)
+  return toPlace(db().prepare("select * from places where id = ?").get(row.id as string) as Row)
+}
+
+/** Takes one of this person's own planned places off the trip. */
+export function dropMine(tripId: unknown, id: unknown, who: Viewer) {
+  const trip = tripFor(tripId, who)
+  const row = mine(trip, id, who)
+  db().prepare("delete from places where id = ?").run(row.id as string)
+  changed(trip.id)
+  return { deleted: [String(row.id)] }
+}
+
+/** Saves a place a co-traveler saved, as this person's own too; saving it twice keeps one. */
+export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
+  const trip = tripFor(tripId, who)
+  const shown = getTrip(trip.id, who)!.places.filter((p) => !p.tripId)
+  if (!shown.some((p) => p.id === id)) {
+    // A retry: the trip now shows the person's own copy instead of the co-traveler's row they named.
+    const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id is null").get(id) : undefined
+    const team = members(trip.id).map((m) => m.id)
+    const [s, w, n, e] = trip.areaBox ?? [0, 0, 0, 0]
+    const inside = (r: Row) =>
+      String(r.country) === trip.country &&
+      (!trip.areaBox || (Number(r.lat) >= s && Number(r.lat) <= n && Number(r.lng) >= w && Number(r.lng) <= e))
+    const mine = row && team.includes(String(row.user_id)) && inside(row as Row)
+      ? shown.find((p) => p.savers?.some((s) => s.id === who.id) && samePlace(p, toPlace(row as Row)))
+      : undefined
+    if (mine) return mine
+  }
+  const saved = savedOn(trip, id, who)
+  if (saved.savers?.some((s) => s.id === who.id)) return saved
+  const own = copy(saved.id, { tripId: null, userId: who.id, day: null, attendees: "[]" })
+  changed(null, who.id)
+  // The trip now shows the person's own copy for the place.
+  return savedOn(trip, own, who)
+}
+
+/** Takes a place off this person's saved places; co-travelers who saved it keep theirs. */
+export function unsave(id: unknown, who: Viewer) {
+  const row = typeof id === "string" ? db().prepare("select id from places where id = ? and trip_id is null and user_id = ?").get(id, who.id) : undefined
+  if (!row) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" of yours`)
+  db().prepare("delete from places where id = ?").run(String(row.id))
+  changed(null, who.id)
+  return { deleted: [String(row.id)] }
 }
