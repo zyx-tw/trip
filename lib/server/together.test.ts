@@ -100,9 +100,17 @@ test("saving a co-traveler's place keeps one place with both; unsaving takes onl
   expect(kept.id).not.toBe(theirs.id)
   expect(kept.savers!.map((s) => s.id)).toEqual(["owner", "u-ren"])
   expect(trips.saveToo("tokyo", kept.id, ren).id).toBe(kept.id)
+  // A retry with the id the app saw first gives the same place, not an error or a second copy.
+  expect(trips.saveToo("tokyo", theirs.id, ren).id).toBe(kept.id)
   expect(() => trips.unsave(theirs.id, ren)).toThrow("of yours")
   const airport = trips.getTrip("tokyo", ren)!.places.find((p) => p.name === "成田空港")!
   expect(() => trips.unsave(airport.id, ren)).toThrow("of yours")
   trips.unsave(kept.id, ren)
   expect(trips.getTrip("tokyo", ren)!.places.find((p) => p.googlePlaceId === "g-cibi")!.savers!.map((s) => s.id)).toEqual(["owner"])
+})
+
+test("2 branches of a chain with the same name stay 2 places", () => {
+  save(owner, { name: "一蘭 新宿店", lat: 35.6905, lng: 139.7003, google_place_id: "g-ichiran-a" })
+  save(owner, { name: "一蘭 新宿店", lat: 35.6915, lng: 139.7013, google_place_id: "g-ichiran-b" })
+  expect(trips.getTrip("tokyo", owner)!.places.filter((p) => p.name === "一蘭 新宿店").length).toBe(2)
 })

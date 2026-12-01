@@ -312,6 +312,9 @@ const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[\
 export function samePlace(a: Place, b: Place) {
   if (a.googlePlaceId && a.googlePlaceId === b.googlePlaceId) return true
   if (a.applePlaceId && a.applePlaceId === b.applePlaceId) return true
+  // 2 branches of a chain share a name: different business ids are different places.
+  if (a.googlePlaceId && b.googlePlaceId) return false
+  if (a.applePlaceId && b.applePlaceId) return false
   if (meters(a, b) > 300) return false
   const names = (p: Place) => [p.name, p.nameZh].filter(Boolean).map(plain)
   return names(a).some((x) => names(b).includes(x))
@@ -778,6 +781,16 @@ export function dropMine(tripId: unknown, id: unknown, who: Viewer) {
 /** Saves a place a co-traveler saved, as this person's own too; saving it twice keeps one. */
 export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
   const trip = tripFor(tripId, who)
+  const shown = getTrip(trip.id, who)!.places.filter((p) => !p.tripId)
+  if (!shown.some((p) => p.id === id)) {
+    // A retry: the trip now shows the person's own copy instead of the co-traveler's row they named.
+    const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id is null").get(id) : undefined
+    const team = members(trip.id).map((m) => m.id)
+    const mine = row && team.includes(String(row.user_id))
+      ? shown.find((p) => p.savers?.some((s) => s.id === who.id) && samePlace(p, toPlace(row as Row)))
+      : undefined
+    if (mine) return mine
+  }
   const saved = savedOn(trip, id, who)
   if (saved.savers?.some((s) => s.id === who.id)) return saved
   const own = copy(saved.id, { tripId: null, userId: who.id, day: null, attendees: "[]" })
