@@ -292,11 +292,11 @@ export function getTrip(
     trip.areaBox
       ? db()
         .prepare(
-          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at`
+          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at, rowid`
         )
         .all(...ids, s, n, w, e, who.id, trip.country)
     : db()
-        .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at`)
+        .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at, rowid`)
         .all(...ids, trip.country)
   ) as Row[]
   // The agent edits rows: it gets the viewer's own saved rows one by one, as before grouping.
@@ -337,13 +337,15 @@ function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[
     // A row may match several groups (one by Google id, one by Apple id): they are one place.
     const matched = groups.filter((g) => g.places.some((p) => samePlace(p, place)))
     const group = { places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] as [number, number][] }
+    // The joined place keeps the spot of the first group it joins, so the list keeps its order.
+    const at = matched.length ? groups.indexOf(matched[0]) : groups.length
     for (const g of matched) {
-      group.places.push(...g.places)
-      group.users.push(...g.users)
-      group.at.push(...g.at)
+      group.places.unshift(...g.places)
+      group.users.unshift(...g.users)
+      group.at.unshift(...g.at)
       groups.splice(groups.indexOf(g), 1)
     }
-    groups.push(group)
+    groups.splice(at, 0, group)
   }
   return groups.map((g) => {
     const order = g.at.map((_, i) => i).sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
