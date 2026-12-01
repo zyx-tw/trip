@@ -167,3 +167,12 @@ test("changing only the time of a stay that runs past a shortened trip still wor
   expect(trips.changeMine("tokyo", stay.id, { time: "15:00" }, ren)).toMatchObject({ day: "2027-01-08", until: "2027-01-10", time: "15:00" })
   trips.dropMine("tokyo", stay.id, ren)
 })
+
+test("a position must be a whole number, and an odd place id answers as missing", () => {
+  const ren = { id: "u-ren", owner: false }
+  const shared = trips.getTrip("tokyo", ren)!.places.find((p) => p.googlePlaceId === "g-himitsu")!
+  const planned = trips.planSaved("tokyo", { place: shared.id, day: "2027-01-06" }, ren)
+  expect(() => trips.changeMine("tokyo", planned.id, { position: 1e309 }, ren)).toThrow("whole number")
+  expect(() => trips.saveToo("tokyo", { toString: 1 }, ren)).toThrow("no saved place")
+  trips.dropMine("tokyo", planned.id, ren)
+})

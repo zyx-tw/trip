@@ -320,7 +320,8 @@ export function samePlace(a: Place, b: Place) {
   if (a.googlePlaceId && b.googlePlaceId) return false
   if (a.applePlaceId && b.applePlaceId) return false
   if (meters(a, b) > 300) return false
-  const names = (p: Place) => [p.name, p.nameZh].filter(Boolean).map(plain)
+  // A name of punctuation only says nothing: it matches no other.
+  const names = (p: Place) => [p.name, p.nameZh].map((x) => plain(x ?? "")).filter(Boolean)
   return names(a).some((x) => names(b).includes(x))
 }
 
@@ -718,14 +719,14 @@ function onTrip(tripId: string, who: Viewer) {
 
 /** The trip, when the person is on it; another trip answers like a missing one. */
 function tripFor(tripId: unknown, who: Viewer): Trip {
-  if (typeof tripId !== "string" || !onTrip(tripId, who)) throw new InputError(`no trip "${String(tripId)}"`)
+  if (typeof tripId !== "string" || !onTrip(tripId, who)) throw new InputError(`no trip "${typeof tripId === "string" ? tripId : ""}"`)
   return requireTrip(tripId)
 }
 
 /** A saved place the trip shows this person (theirs or a co-traveler's), by the id the trip gave it. */
 function savedOn(trip: Trip, id: unknown, who: Viewer): Place {
   const place = getTrip(trip.id, who)!.places.find((p) => !p.tripId && p.id === id)
-  if (!place) throw new InputError(`no saved place "${String(id)}" on this trip`)
+  if (!place) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" on this trip`)
   return place
 }
 
@@ -748,7 +749,7 @@ function copy(from: string, to: { tripId: string | null; userId: string | null; 
 /** A planned place that is this person's own (they alone go), on this trip; anything else answers like a missing one. */
 function mine(trip: Trip, id: unknown, who: Viewer): Row {
   const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id = ?").get(id, trip.id) : undefined
-  if (!row || String(row.attendees) !== JSON.stringify([who.id])) throw new InputError(`no place "${String(id)}" of yours on this trip`)
+  if (!row || String(row.attendees) !== JSON.stringify([who.id])) throw new InputError(`no place "${typeof id === "string" ? id : ""}" of yours on this trip`)
   return row as Row
 }
 
@@ -779,7 +780,9 @@ export function changeMine(tripId: unknown, id: unknown, input: Row, who: Viewer
   if (!day) throw new InputError("day must be a day of the trip")
   checkDay(trip, day)
   const time = input.time === undefined ? (row.time == null ? null : String(row.time)) : (clock(input.time, "time") ?? null)
-  const position = typeof input.position === "number" ? Math.trunc(input.position) : Number(row.position)
+  if (input.position !== undefined && !(Number.isSafeInteger(input.position) && Number(input.position) >= 0))
+    throw new InputError("position must be a whole number, 0 or more")
+  const position = input.position === undefined ? Number(row.position) : Number(input.position)
   // A stay keeps its nights: check-out moves with check-in.
   const shift = (d: string, by: number) => new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10)
   const nights = row.until == null ? null : (Date.parse(`${row.until}T00:00:00Z`) - Date.parse(`${row.day}T00:00:00Z`)) / 86_400_000
@@ -827,7 +830,7 @@ export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
 /** Takes a place off this person's saved places; co-travelers who saved it keep theirs. */
 export function unsave(id: unknown, who: Viewer) {
   const row = typeof id === "string" ? db().prepare("select id from places where id = ? and trip_id is null and user_id = ?").get(id, who.id) : undefined
-  if (!row) throw new InputError(`no saved place "${String(id)}" of yours`)
+  if (!row) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" of yours`)
   db().prepare("delete from places where id = ?").run(String(row.id))
   changed(null, who.id)
   return { deleted: [String(row.id)] }
