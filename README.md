@@ -32,13 +32,17 @@ ci builds the image in the pull request; a merge to main ships it to VM 117 thro
 
 ## Sign-in
 
-The owner signs in through auth.zyx.tw with a passkey. Everyone else signs in to the trip app with their Apple ID (`/api/app/apple`); a new Apple ID becomes a new person, never the owner. To let the owner sign in with Apple too, sign in with Apple once, then point that Apple ID at the owner in `/data/trip.db`:
+The owner signs in through auth.zyx.tw with a passkey. Everyone else signs in to the trip app with their Apple ID (`/api/app/apple`); a new Apple ID becomes a new person, never the owner. To let the owner sign in with Apple too, sign in with Apple once and save nothing, then point that Apple ID at the owner in `/data/trip.db`. With foreign keys on, the last statement fails, and the transaction with it, if that person has saved anything:
 
 ```sql
+pragma foreign_keys = on;
+begin;
 update apple_ids set user_id = 'owner' where user_id = '<the new apple- id>';
-delete from app_logins where user_id = '<the new apple- id>';
 delete from users where id = '<the new apple- id>';
+commit;
 ```
+
+Pointing the Apple ID elsewhere or deleting its row ends its sign-ins at once (triggers on `apple_ids`). Revoking the passkey on auth.zyx.tw does not end the owner's Apple sign-ins; deleting the row does.
 
 ## Data
 

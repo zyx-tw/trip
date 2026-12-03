@@ -158,6 +158,17 @@ test("an Apple ID linked to the owner by hand signs in as the owner", async () =
   expect(await viewer(bearer(res.token))).toBeNull()
 })
 
+test("linking the same Apple ID again does not bring back sign-ins ended by unlinking", async () => {
+  const link = db().prepare("insert into apple_ids (sub, user_id, created_at) values ('owner-again', 'owner', 0)")
+  link.run()
+  const idle = await signIn("owner-again")
+  if ("error" in idle) throw new Error(idle.error)
+  db().prepare("delete from apple_ids where sub = 'owner-again'").run()
+  link.run()
+  expect(await viewer(bearer(idle.token))).toBeNull()
+  db().prepare("delete from apple_ids where sub = 'owner-again'").run()
+})
+
 test("sign-up never makes the owner", async () => {
   const res = await signIn("apple-sub-fresh")
   if ("error" in res) throw new Error(res.error)
