@@ -1,10 +1,13 @@
+import { allow, tooMany } from "@/lib/server/quota"
 import { viewer } from "@/lib/server/auth"
 import { readPost } from "@/lib/server/lookup"
 import { InputError } from "@/lib/server/trips"
 
 /** The text and pictures of an Instagram or Threads post: /api/post?url=... */
 export async function GET(req: Request) {
-  if (!(await viewer(req))) return new Response(null, { status: 401 })
+  const who = await viewer(req)
+  if (!who) return new Response(null, { status: 401 })
+  if (!allow(who, "post")) return tooMany()
   try {
     return Response.json(await readPost(new URL(req.url).searchParams.get("url")), { headers: { "cache-control": "private, max-age=3600" } })
   } catch (error) {

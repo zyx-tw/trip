@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
+import { verifyApple } from "./apple"
 import { config } from "./config"
 import { db, spendToken } from "./db"
 import { type Gate, GateError, createGate } from "./gate"
@@ -70,12 +71,20 @@ async function login(
 ): Promise<Viewer | null> {
   const row = db()
     .prepare(
-      `select sid, user_id, expires_at from ${TABLE[kind]} where token_hash = ?`
+      `select sid, user_id, expires_at, ${kind === "app" ? "kind" : "'zyx'"} as kind from ${TABLE[kind]} where token_hash = ?`
     )
     .get(hash) as
-    { sid: string; user_id: string; expires_at: number } | undefined
+    | { sid: string; user_id: string; expires_at: number; kind: string }
+    | undefined
   if (!row || row.expires_at <= Date.now()) return null
-  if (await gate().live(row.sid))
+  // An Apple sign-in has no auth.zyx.tw session: it stands while its Apple ID still maps to the
+  // person, and never as the owner.
+  if (row.kind === "apple") {
+    const mapped = db()
+      .prepare("select 1 from apple_ids where user_id = ?")
+      .get(row.user_id)
+    if (mapped && row.user_id !== OWNER) return { id: row.user_id, owner: false }
+  } else if (row.kind === "zyx" && (await gate().live(row.sid)))
     return { id: row.user_id, owner: row.user_id === OWNER }
   db().prepare(`delete from ${TABLE[kind]} where token_hash = ?`).run(hash)
   return null
@@ -273,6 +282,76 @@ export function appToken(
     )
     .run(sha256(token).toString("hex"), c.sid, c.userId, now, c.loginExpires)
   return { token, expires_at: c.loginExpires }
+}
+
+// An Apple sign-in in the app lasts 30 days; the app asks Apple again after that.
+const APPLE_SESSION_MS = 30 * 86_400_000
+const NAME_MAX = 40
+
+/**
+ * Signs the trip app in with an Apple identity token and the nonce behind it. A known Apple ID
+ * signs in as its person; a new one becomes a new person, when sign-up is on. Never the owner.
+ */
+export async function appleSignIn(body: {
+  identity_token?: unknown
+  nonce?: unknown
+  name?: unknown
+}): Promise<
+  | { token: string; expires_at: number }
+  | { error: string; status: number }
+> {
+  const sub = await verifyApple(
+    body.identity_token,
+    body.nonce,
+    config().appleClientId
+  )
+  if (!sub) return { error: "Apple sign-in failed; try again", status: 401 }
+  const d = db()
+  const now = Date.now()
+  let userId = (
+    d.prepare("select user_id from apple_ids where sub = ?").get(sub) as
+      | { user_id: string }
+      | undefined
+  )?.user_id
+  if (!userId) {
+    if (!config().appleSignUp)
+      return { error: "sign-up is closed", status: 403 }
+    const given =
+      typeof body.name === "string" ? body.name.trim().slice(0, NAME_MAX) : ""
+    // Ids of their own: an Apple sign-in can never name an existing person, the owner least of all.
+    userId = `apple-${randomBytes(12).toString("base64url")}`
+    d.exec("begin")
+    try {
+      d.prepare("insert into users (id, name, seen_at) values (?, ?, ?)").run(
+        userId,
+        given || "旅伴",
+        now
+      )
+      d.prepare(
+        "insert into apple_ids (sub, user_id, created_at) values (?, ?, ?)"
+      ).run(sub, userId, now)
+      d.exec("commit")
+    } catch (error) {
+      d.exec("rollback")
+      throw error
+    }
+  } else {
+    d.prepare("update users set seen_at = ? where id = ?").run(now, userId)
+  }
+  if (userId === OWNER) return { error: "Apple sign-in failed", status: 401 }
+  d.prepare("delete from app_logins where expires_at < ?").run(now)
+  const token = randomBytes(32).toString("base64url")
+  const expires = now + APPLE_SESSION_MS
+  d.prepare(
+    "insert into app_logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'apple')"
+  ).run(
+    sha256(token).toString("hex"),
+    `apple:${randomBytes(9).toString("base64url")}`,
+    userId,
+    now,
+    expires
+  )
+  return { token, expires_at: expires }
 }
 
 /** Ends the app's sign-in that the request carries. */
