@@ -40,6 +40,12 @@ async function token(
     .sign(opts.key ?? privateKey)
 }
 
+test("a token Apple did not sign writes nothing", async () => {
+  const before = (db().prepare("select count(*) as n from spent_tokens").get() as { n: number }).n
+  for (let i = 0; i < 50; i++) await verifyApple("junk", issueNonce(), AUD)
+  expect((db().prepare("select count(*) as n from spent_tokens").get() as { n: number }).n).toBe(before)
+})
+
 test("a valid token gives its sub, once per nonce", async () => {
   const n = issueNonce()
   const t = await token(n)
@@ -131,8 +137,13 @@ test("linking another Apple ID to the person ends the old sign-ins", async () =>
   expect(await viewer(bearer(res.token))).toBeNull()
 })
 
-test("list_people tells Apple sign-ups from invited people", async () => {
+test("list_people tells Apple sign-ups from invited people, also once unlinked", async () => {
+  const res = await signIn("apple-sub-listed")
+  if ("error" in res) throw new Error(res.error)
+  const who = await viewer(bearer(res.token))
+  db().prepare("delete from apple_ids where user_id = ?").run(who!.id)
   const { listPeople } = await import("./trips")
+  expect(listPeople().find((p) => p.id === who!.id)?.via).toBe("apple")
   const people = listPeople()
   expect(people.find((p) => p.id === "owner")?.via).toBe("auth.zyx.tw")
   expect(people.some((p) => p.id.startsWith("apple-") && p.via === "apple")).toBe(true)

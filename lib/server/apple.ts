@@ -22,7 +22,7 @@ const appleKeys = () =>
 /** Signs this process's nonces. A restart makes a new key; a nonce from before it fails and the app asks again. */
 const nonceKey = () => (g.tripNonceKey ??= randomBytes(32))
 
-const sha256hex = (value: string) =>
+export const sha256hex = (value: string) =>
   createHash("sha256").update(value).digest("hex")
 
 const mac = (body: string) =>
@@ -39,8 +39,8 @@ export function issueNonce(now = Date.now()): string {
 
 const NONCE = /^[A-Za-z0-9_-]{22}\.[0-9]{13}\.[A-Za-z0-9_-]{43}$/
 
-/** Uses up a nonce: true once for a nonce this process signed, within its 5 minutes. */
-function spendNonce(nonce: string): boolean {
+/** True for a nonce this process signed, within its 5 minutes. Writes nothing. */
+function signedNonce(nonce: string): boolean {
   if (!NONCE.test(nonce)) return false
   const at = nonce.lastIndexOf(".")
   const body = nonce.slice(0, at)
@@ -48,14 +48,20 @@ function spendNonce(nonce: string): boolean {
   const given = Buffer.from(nonce.slice(at + 1))
   const want = Buffer.from(mac(body))
   if (given.length !== want.length || !timingSafeEqual(given, want)) return false
-  if (expires < Date.now()) return false
+  return expires >= Date.now()
+}
+
+/** Marks a signed nonce used: true the first time. Called only once Apple's signature checks out. */
+function spendNonce(nonce: string): boolean {
+  const body = nonce.slice(0, nonce.lastIndexOf("."))
+  const expires = Number(body.slice(body.indexOf(".") + 1))
   return spendToken(`apple-nonce:${sha256hex(nonce)}`, expires)
 }
 
 /**
  * The Apple user id (sub) of a valid identity token, else null. Valid: signed with RS256 by one
  * of Apple's keys, from Apple, for this app (aud), not expired, and carrying the hash of a nonce
- * this server issued and nobody used. The nonce is spent even when the token fails.
+ * this server signed and nobody used.
  */
 export async function verifyApple(
   identityToken: unknown,
@@ -69,7 +75,7 @@ export async function verifyApple(
     typeof nonce !== "string"
   )
     return null
-  if (!spendNonce(nonce)) return null
+  if (!signedNonce(nonce)) return null
   try {
     const { payload } = await jwtVerify(identityToken, keys, {
       issuer: APPLE_ISSUER,
@@ -81,7 +87,9 @@ export async function verifyApple(
     if (payload.nonce !== sha256hex(nonce)) return null
     if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255)
       return null
-    return payload.sub
+    // Only a token Apple signed for this app reaches the database: a stranger's junk writes nothing.
+    // The insert is atomic, so of two requests with the same token only one gets through.
+    return spendNonce(nonce) ? payload.sub : null
   } catch {
     return null
   }

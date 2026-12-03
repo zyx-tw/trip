@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
-import { verifyApple } from "./apple"
+import { sha256hex, verifyApple } from "./apple"
 import { config } from "./config"
 import { db, spendToken } from "./db"
 import { type Gate, GateError, createGate } from "./gate"
@@ -82,9 +82,10 @@ async function login(
   if (row.kind === "apple" && row.sid.startsWith("apple:")) {
     // The sid names the Apple ID behind the sign-in: unlinking it, or linking another, ends it.
     const mapped = db()
-      .prepare("select 1 from apple_ids where sub = ? and user_id = ?")
-      .get(row.sid.slice("apple:".length), row.user_id)
-    if (mapped && row.user_id !== OWNER) return { id: row.user_id, owner: false }
+      .prepare("select sub from apple_ids where user_id = ?")
+      .get(row.user_id) as { sub: string } | undefined
+    if (mapped && row.sid === appleSid(mapped.sub) && row.user_id !== OWNER)
+      return { id: row.user_id, owner: false }
   } else if (row.kind === "zyx" && (await gate().live(row.sid)))
     return { id: row.user_id, owner: row.user_id === OWNER }
   db().prepare(`delete from ${TABLE[kind]} where token_hash = ?`).run(hash)
@@ -285,6 +286,12 @@ export function appToken(
   return { token, expires_at: c.loginExpires }
 }
 
+/**
+ * The sid of an Apple sign-in: a hash of the Apple ID behind it. Unlinking the Apple ID, or linking
+ * another, ends it. A hash, since a release before Apple sign-in sends a sid to auth.zyx.tw.
+ */
+const appleSid = (sub: string) => `apple:${sha256hex(sub)}`
+
 // An Apple sign-in in the app lasts 30 days; the app asks Apple again after that.
 const APPLE_SESSION_MS = 30 * 86_400_000
 const NAME_MAX = 40
@@ -347,7 +354,7 @@ export async function appleSignIn(body: {
     "insert into app_logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'apple')"
   ).run(
     sha256(token).toString("hex"),
-    `apple:${sub}`,
+    appleSid(sub),
     userId,
     now,
     expires

@@ -229,10 +229,11 @@ const toPerson = (r: Row): Person => ({ id: String(r.id), name: String(r.name) }
 export function listPeople(): (Person & { via: "auth.zyx.tw" | "apple" })[] {
   return db()
     .prepare(
-      "select u.id, u.name, a.sub is not null as apple from users u left join apple_ids a on a.user_id = u.id order by u.id != 'owner', u.seen_at"
+      "select id, name from users order by id != 'owner', seen_at"
     )
     .all()
-    .map((r) => ({ ...toPerson(r), via: r.apple ? ("apple" as const) : ("auth.zyx.tw" as const) }))
+    // By id: an Apple sign-up keeps its apple- id after its Apple ID is unlinked.
+    .map((r) => ({ ...toPerson(r), via: String(r.id).startsWith("apple-") ? ("apple" as const) : ("auth.zyx.tw" as const) }))
 }
 
 /** Sets who besides the owner may see a trip: user ids from list_people. */
