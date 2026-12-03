@@ -1,16 +1,16 @@
-import { createHash, randomBytes } from "node:crypto"
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { type JWTVerifyGetKey, createRemoteJWKSet, jwtVerify } from "jose"
+import { spendToken } from "./db"
 
 // Sign in with Apple, for the trip app: the app gets an identity token from iOS and sends it here.
 // https://developer.apple.com/documentation/signinwithapple/verifying-a-user
 
 export const APPLE_ISSUER = "https://appleid.apple.com"
 const NONCE_MS = 5 * 60_000
-const MAX_NONCES = 10_000
 
 const g = globalThis as unknown as {
   tripAppleKeys?: JWTVerifyGetKey
-  tripAppleNonces?: Map<string, number>
+  tripNonceKey?: Buffer
 }
 
 /** Apple's signing keys, fetched and cached by jose. */
@@ -19,31 +19,38 @@ const appleKeys = () =>
     new URL(`${APPLE_ISSUER}/auth/keys`)
   ))
 
-/** Nonces this server handed out and nobody used yet, by hash. A restart drops them; the app asks again. */
-const nonces = (g.tripAppleNonces ??= new Map())
+/** Signs this process's nonces. A restart makes a new key; a nonce from before it fails and the app asks again. */
+const nonceKey = () => (g.tripNonceKey ??= randomBytes(32))
 
 const sha256hex = (value: string) =>
   createHash("sha256").update(value).digest("hex")
 
-/** A nonce for one sign-in. The app passes its SHA-256 (hex) to Apple, which puts it in the token. */
-export function issueNonce(): string | null {
-  const now = Date.now()
-  for (const [k, expires] of nonces) if (expires < now) nonces.delete(k)
-  if (nonces.size >= MAX_NONCES) return null
-  const nonce = randomBytes(32).toString("base64url")
-  nonces.set(sha256hex(nonce), now + NONCE_MS)
-  return nonce
+const mac = (body: string) =>
+  createHmac("sha256", nonceKey()).update(body).digest("base64url")
+
+/**
+ * A nonce for one sign-in: 16 random bytes and an expiry, signed. Handing one out stores nothing,
+ * so asking for many fills nothing up. The app passes its SHA-256 (hex) to Apple.
+ */
+export function issueNonce(now = Date.now()): string {
+  const body = `${randomBytes(16).toString("base64url")}.${now + NONCE_MS}`
+  return `${body}.${mac(body)}`
 }
 
-/** Uses up a nonce: true once for a nonce this server issued, within its 5 minutes. */
+const NONCE = /^[A-Za-z0-9_-]{22}\.[0-9]{13}\.[A-Za-z0-9_-]{43}$/
+
+/** Uses up a nonce: true once for a nonce this process signed, within its 5 minutes. */
 function spendNonce(nonce: string): boolean {
-  const key = sha256hex(nonce)
-  const expires = nonces.get(key)
-  nonces.delete(key)
-  return expires !== undefined && expires >= Date.now()
+  if (!NONCE.test(nonce)) return false
+  const at = nonce.lastIndexOf(".")
+  const body = nonce.slice(0, at)
+  const expires = Number(body.slice(body.indexOf(".") + 1))
+  const given = Buffer.from(nonce.slice(at + 1))
+  const want = Buffer.from(mac(body))
+  if (given.length !== want.length || !timingSafeEqual(given, want)) return false
+  if (expires < Date.now()) return false
+  return spendToken(`apple-nonce:${sha256hex(nonce)}`, expires)
 }
-
-const NONCE = /^[A-Za-z0-9_-]{43}$/
 
 /**
  * The Apple user id (sub) of a valid identity token, else null. Valid: signed with RS256 by one
@@ -59,8 +66,7 @@ export async function verifyApple(
   if (
     typeof identityToken !== "string" ||
     identityToken.length > 4096 ||
-    typeof nonce !== "string" ||
-    !NONCE.test(nonce)
+    typeof nonce !== "string"
   )
     return null
   if (!spendNonce(nonce)) return null

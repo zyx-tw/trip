@@ -1,4 +1,4 @@
-import { allow, tooMany } from "@/lib/server/quota"
+import { LimitError, tooMany } from "@/lib/server/quota"
 import { viewer, writer } from "@/lib/server/auth"
 import { addShare, listShares } from "@/lib/server/inbox"
 import { InputError } from "@/lib/server/trips"
@@ -34,7 +34,6 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const who = await writer(req)
   if (!who) return new Response(null, { status: 401 })
-  if (!allow(who, "share")) return tooMany()
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return Response.json({ error: "send JSON" }, { status: 415 })
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY)
@@ -51,6 +50,7 @@ export async function POST(req: Request) {
   try {
     return Response.json(addShare(who, body ?? {}), { status: 202 })
   } catch (error) {
+    if (error instanceof LimitError) return tooMany()
     if (error instanceof InputError)
       return Response.json({ error: error.message }, { status: 422 })
     throw error

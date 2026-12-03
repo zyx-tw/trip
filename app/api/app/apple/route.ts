@@ -20,7 +20,6 @@ async function readCapped(req: Request): Promise<string | null> {
 /** A nonce for one Sign in with Apple: the app hands its SHA-256 (hex) to Apple. */
 export function GET() {
   const nonce = issueNonce()
-  if (!nonce) return new Response(null, { status: 503 })
   return Response.json({ nonce }, { headers: { "cache-control": "no-store" } })
 }
 

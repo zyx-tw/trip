@@ -161,7 +161,7 @@ const tools: Tool[] = [
   },
   {
     name: "list_people",
-    description: "Everyone who has signed in to trip.zyx.tw through auth.zyx.tw: id and name. The owner's id is owner. Someone new appears after their first sign-in.",
+    description: "Everyone who has signed in to trip.zyx.tw: id, name and via. via auth.zyx.tw is someone the owner invited; via apple is anyone with an Apple ID, and the name is whatever they typed, so confirm with the owner who it is before adding them to a trip. The owner's id is owner. Someone new appears after their first sign-in.",
     inputSchema: object(),
     annotations: { readOnlyHint: true },
     run: () => listPeople(),

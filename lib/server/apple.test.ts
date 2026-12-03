@@ -41,15 +41,24 @@ async function token(
 }
 
 test("a valid token gives its sub, once per nonce", async () => {
-  const n = issueNonce()!
+  const n = issueNonce()
   const t = await token(n)
   expect(await verifyApple(t, n, AUD)).toBe("apple-sub-1")
   expect(await verifyApple(t, n, AUD)).toBeNull()
 })
 
-test("a nonce this server never issued fails", async () => {
-  const n = "A".repeat(43)
-  expect(await verifyApple(await token(n), n, AUD)).toBeNull()
+test("a nonce this server never signed, or one past its 5 minutes, fails", async () => {
+  const n = issueNonce()
+  const forged = n.slice(0, -2) + (n.endsWith("AA") ? "BB" : "AA")
+  expect(await verifyApple(await token(forged), forged, AUD)).toBeNull()
+  const old = issueNonce(Date.now() - 6 * 60_000)
+  expect(await verifyApple(await token(old), old, AUD)).toBeNull()
+  expect(await verifyApple(await token("A".repeat(43)), "A".repeat(43), AUD)).toBeNull()
+})
+
+test("handing out nonces stores nothing", () => {
+  for (let i = 0; i < 20_000; i++) issueNonce()
+  expect(typeof issueNonce()).toBe("string")
 })
 
 test("wrong audience, issuer, expiry or nonce claim fail", async () => {
@@ -59,13 +68,13 @@ test("wrong audience, issuer, expiry or nonce claim fail", async () => {
     (n: string) => token(n, {}, { exp: Math.floor(Date.now() / 1000) - 600 }),
     (n: string) => token(n, { nonce: hex("other") }),
   ]) {
-    const n = issueNonce()!
+    const n = issueNonce()
     expect(await verifyApple(await make(n), n, AUD)).toBeNull()
   }
 })
 
 test("alg none and HS256 fail", async () => {
-  let n = issueNonce()!
+  let n = issueNonce()
   const none = new UnsecuredJWT({ nonce: hex(n), sub: "x" })
     .setIssuer(APPLE_ISSUER)
     .setAudience(AUD)
@@ -73,14 +82,14 @@ test("alg none and HS256 fail", async () => {
     .setExpirationTime("10m")
     .encode()
   expect(await verifyApple(none, n, AUD)).toBeNull()
-  n = issueNonce()!
+  n = issueNonce()
   const hs = await token(n, {}, { alg: "HS256", key: new Uint8Array(32) })
   expect(await verifyApple(hs, n, AUD)).toBeNull()
 })
 
 test("a key Apple does not hold fails", async () => {
   const other = await generateKeyPair("RS256")
-  const n = issueNonce()!
+  const n = issueNonce()
   expect(await verifyApple(await token(n, {}, { key: other.privateKey }), n, AUD)).toBeNull()
 })
 
@@ -88,7 +97,7 @@ const bearer = (t: string) =>
   new Request("http://localhost/api/trips", { headers: { authorization: `Bearer ${t}` } })
 
 async function signIn(sub: string, name?: string) {
-  const n = issueNonce()!
+  const n = issueNonce()
   return appleSignIn({ identity_token: await token(n, { sub }), nonce: n, name })
 }
 
@@ -114,6 +123,21 @@ test("removing the Apple ID ends its sign-ins", async () => {
   expect(await viewer(bearer(res.token))).toBeNull()
 })
 
+test("linking another Apple ID to the person ends the old sign-ins", async () => {
+  const res = await signIn("apple-sub-4")
+  if ("error" in res) throw new Error(res.error)
+  const who = await viewer(bearer(res.token))
+  db().prepare("update apple_ids set sub = 'apple-sub-5' where user_id = ?").run(who!.id)
+  expect(await viewer(bearer(res.token))).toBeNull()
+})
+
+test("list_people tells Apple sign-ups from invited people", async () => {
+  const { listPeople } = await import("./trips")
+  const people = listPeople()
+  expect(people.find((p) => p.id === "owner")?.via).toBe("auth.zyx.tw")
+  expect(people.some((p) => p.id.startsWith("apple-") && p.via === "apple")).toBe(true)
+})
+
 test("an Apple sign-in row pointed at the owner does not count", async () => {
   db().prepare("insert into apple_ids (sub, user_id, created_at) values ('forged', 'owner', 0)").run()
   const res = await signIn("forged")
@@ -122,12 +146,13 @@ test("an Apple sign-in row pointed at the owner does not count", async () => {
 })
 
 test("with sign-up off, a new Apple ID is refused and a known one still signs in", async () => {
+  expect("token" in (await signIn("apple-sub-known"))).toBe(true)
   const c = config()
   c.appleSignUp = false
   try {
     const res = await signIn("apple-sub-new")
     expect("error" in res && res.status).toBe(403)
-    const known = await signIn("apple-sub-2")
+    const known = await signIn("apple-sub-known")
     expect("token" in known).toBe(true)
   } finally {
     c.appleSignUp = true

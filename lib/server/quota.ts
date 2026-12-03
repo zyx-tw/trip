@@ -3,8 +3,8 @@ import type { Viewer } from "./auth"
 // Daily caps on what costs money or leans on someone else's server, per person. The owner has none.
 // Anyone with an Apple ID may sign up, so these keep one stranger from spending the month's budget.
 export const DAILY = {
-  /** A shared post: one Claude call and a few place lookups. */
-  share: 50,
+  /** A shared post: one Claude call; its place lookups count under places and place. Counted in the shares table. */
+  share: 30,
   /** find_place: Google Places and Apple Maps. */
   places: 100,
   /** Place details: Google Places. */
@@ -36,6 +36,13 @@ export function allow(who: Viewer, kind: keyof typeof DAILY): boolean {
   if (entry.used >= DAILY[kind]) return false
   entry.used++
   return true
+}
+
+/** Thrown where a cap is counted deep inside a request; the route answers 429. */
+export class LimitError extends Error {
+  constructor() {
+    super("daily limit reached; try again tomorrow")
+  }
 }
 
 export const tooMany = () =>

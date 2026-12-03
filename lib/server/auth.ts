@@ -79,10 +79,11 @@ async function login(
   if (!row || row.expires_at <= Date.now()) return null
   // An Apple sign-in has no auth.zyx.tw session: it stands while its Apple ID still maps to the
   // person, and never as the owner.
-  if (row.kind === "apple") {
+  if (row.kind === "apple" && row.sid.startsWith("apple:")) {
+    // The sid names the Apple ID behind the sign-in: unlinking it, or linking another, ends it.
     const mapped = db()
-      .prepare("select 1 from apple_ids where user_id = ?")
-      .get(row.user_id)
+      .prepare("select 1 from apple_ids where sub = ? and user_id = ?")
+      .get(row.sid.slice("apple:".length), row.user_id)
     if (mapped && row.user_id !== OWNER) return { id: row.user_id, owner: false }
   } else if (row.kind === "zyx" && (await gate().live(row.sid)))
     return { id: row.user_id, owner: row.user_id === OWNER }
@@ -346,7 +347,7 @@ export async function appleSignIn(body: {
     "insert into app_logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'apple')"
   ).run(
     sha256(token).toString("hex"),
-    `apple:${randomBytes(9).toString("base64url")}`,
+    `apple:${sub}`,
     userId,
     now,
     expires

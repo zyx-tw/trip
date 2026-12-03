@@ -7,6 +7,7 @@ import type { Viewer } from "./auth"
 import { config } from "./config"
 import { db } from "./db"
 import { emit, saved } from "./events"
+import { DAILY, LimitError, allow } from "./quota"
 import { MAX_MAP_PLACES, type MapPlace, mapLinks, readMapLink } from "./gmaps"
 import { type Details, type Found, detailLines, findPlace, isAddress, placeDetails, readPost } from "./lookup"
 import { WIDTHS, photo } from "./photos"
@@ -31,6 +32,8 @@ export type Share = {
 
 /** Shares one person may send in an hour; each one costs a model call. */
 const PER_HOUR = 30
+/** Places one post may add for someone other than the owner. */
+const GUEST_PLACES = 10
 const MAX_TEXT = 8000
 /** A share still reading after this long was cut off by a restart; the worst case of one read is about 5 minutes. */
 const STALE_MS = 15 * 60_000
@@ -178,6 +181,14 @@ export function addShare(
     .get(who.id, Date.now() - 3_600_000) as { n: number }
   if (recent.n >= PER_HOUR)
     throw new InputError(`at most ${PER_HOUR} shares an hour; try again later`)
+  // Anyone with an Apple ID may sign up: a day's shares are capped too, counted from the table so a
+  // restart forgets nothing.
+  if (!who.owner) {
+    const today = d
+      .prepare("select count(*) as n from shares where user_id = ? and created_at > ?")
+      .get(who.id, Date.now() - 86_400_000) as { n: number }
+    if (today.n >= DAILY.share) throw new LimitError()
+  }
   const id = crypto.randomUUID()
   const now = Date.now()
   d.prepare(
@@ -367,7 +378,18 @@ async function read(id: string, ids: string[]): Promise<string[]> {
   const skipped: string[] = []
   /** Every photo address given to a place, kept on disk before it expires. */
   const kept: string[] = []
-  for (const p of picked) {
+  const sharer = ownerOf(id)
+  if (!sharer) throw new InputError("the share is gone")
+  // Each place costs map lookups: they count against the person's daily caps, and a post gives
+  // someone other than the owner at most GUEST_PLACES places.
+  const wanted = sharer.owner ? picked : picked.slice(0, GUEST_PLACES)
+  if (wanted.length < picked.length)
+    skipped.push(`${picked.length - wanted.length} more places: at most ${GUEST_PLACES} a post`)
+  for (const p of wanted) {
+    if (!allow(sharer, "places")) {
+      skipped.push(`${p.name}: daily lookup limit reached`)
+      continue
+    }
     const code = p.country.trim().toLowerCase()
     if (!/^[a-z]{2}$/.test(code)) {
       skipped.push(`${p.name}: no country`)
@@ -393,7 +415,8 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       continue
     }
     // The business itself from Google: its own photos, site, hours and rating. The post's pictures stand in without it.
-    const details: Details | null = found.google_place_id
+    const details: Details | null =
+      found.google_place_id && allow(sharer, "place")
       ? await placeDetails(found.google_place_id).catch(() => null)
       : null
     const photos = details?.photos.length ? details.photos : pictures
