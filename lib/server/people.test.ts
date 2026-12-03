@@ -81,3 +81,29 @@ test("deleting a trip drops its members", () => {
   trips.deleteTrip("tokyo-2027")
   expect(db().prepare("select count(*) as n from trip_members").get()).toEqual({ n: 0 })
 })
+
+test("deleting a person takes what is theirs alone and their name off shared places; never the owner", () => {
+  db().prepare("insert into users (id, name, seen_at) values ('u-gone', 'Gone', 0)").run()
+  const gone = { id: "u-gone", owner: false }
+  trips.saveTrip({ id: "kyoto", title: "京都", country: "jp", start_date: "2027-03-01", end_date: "2027-03-02" })
+  trips.setMembers("kyoto", ["u-gone", "u-noa"])
+  const [savedByThem] = trips.addPlaces(null, [{ name: "喫茶", lat: 35.0, lng: 135.7, country: "jp" }], gone)
+  const [theirsAlone] = trips.addPlaces("kyoto", [{ name: "茶室", day: "2027-03-01", lat: 35.0, lng: 135.7, attendees: ["u-gone"] }])
+  const [together] = trips.addPlaces("kyoto", [{ name: "嵐山", day: "2027-03-01", lat: 35.0, lng: 135.6, attendees: ["u-gone", "u-noa"] }])
+  const [everyone] = trips.addPlaces("kyoto", [{ name: "清水寺", day: "2027-03-02", lat: 35.0, lng: 135.78 }])
+  db().prepare("insert into shares (id, user_id, url, text, status, created_at, updated_at) values ('s-gone', 'u-gone', '', 'x', 'done', 0, 0)").run()
+  db().prepare("insert into app_logins (token_hash, sid, user_id, created_at, expires_at) values ('h-gone', 's', 'u-gone', 0, 9999999999999)").run()
+
+  trips.deletePerson("u-gone")
+
+  const ids = (db().prepare("select id from places").all() as { id: string }[]).map((r) => r.id)
+  expect(ids).not.toContain(savedByThem.id)
+  expect(ids).not.toContain(theirsAlone.id)
+  expect(ids).toContain(everyone.id)
+  const kept = db().prepare("select attendees from places where id = ?").get(together.id) as { attendees: string }
+  expect(JSON.parse(kept.attendees)).toEqual(["u-noa"])
+  for (const table of ["shares", "trip_members", "app_logins"])
+    expect(db().prepare(`select count(*) as n from ${table} where user_id = 'u-gone'`).get()).toEqual({ n: 0 })
+  expect(db().prepare("select 1 from users where id = 'u-gone'").get()).toBeUndefined()
+  expect(() => trips.deletePerson("owner")).toThrow("owner")
+})

@@ -838,3 +838,38 @@ export function unsave(id: unknown, who: Viewer) {
   changed(null, who.id)
   return { deleted: [String(row.id)] }
 }
+
+/**
+ * Deletes a person and everything that is theirs alone: their saved places and shares, the planned
+ * places only they go to, their trip memberships and every sign-in. On a place they share with
+ * others, only their name goes. The owner cannot be deleted. App Review asks this of any app that
+ * makes accounts (guideline 5.1.1(v)).
+ */
+export function deletePerson(userId: string) {
+  if (userId === OWNER_VIEWER.id) throw new InputError("the owner cannot be deleted")
+  const d = db()
+  const trips = tripsOf(userId)
+  const alone = JSON.stringify([userId])
+  d.exec("begin")
+  try {
+    d.prepare("delete from places where user_id = ?").run(userId)
+    d.prepare("delete from places where attendees = ?").run(alone)
+    const shared = d
+      .prepare("select id, attendees from places where attendees like ?")
+      .all(`%${JSON.stringify(userId)}%`) as { id: string; attendees: string }[]
+    for (const row of shared) {
+      const rest = (JSON.parse(row.attendees) as string[]).filter((id) => id !== userId)
+      // Never [] here: an empty list means everyone, and the place was someone's alone or a group's.
+      if (rest.length) d.prepare("update places set attendees = ? where id = ?").run(JSON.stringify(rest), row.id)
+    }
+    for (const table of ["shares", "trip_members", "logins", "app_logins", "apple_ids"])
+      d.prepare(`delete from ${table} where user_id = ?`).run(userId)
+    d.prepare("delete from users where id = ?").run(userId)
+    d.exec("commit")
+  } catch (error) {
+    d.exec("rollback")
+    throw error
+  }
+  emit(saved(userId))
+  for (const trip of trips) emit(trip)
+}
