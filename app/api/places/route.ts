@@ -1,10 +1,13 @@
+import { allow, tooMany } from "@/lib/server/quota"
 import { viewer } from "@/lib/server/auth"
 import { findPlace } from "@/lib/server/lookup"
 import { InputError } from "@/lib/server/trips"
 
 /** Candidate places for an address or a name: /api/places?q=...&country=jp&near=lat,lng. Map data © OpenStreetMap contributors. */
 export async function GET(req: Request) {
-  if (!(await viewer(req))) return new Response(null, { status: 401 })
+  const who = await viewer(req)
+  if (!who) return new Response(null, { status: 401 })
+  if (!allow(who, "places")) return tooMany()
   const q = new URL(req.url).searchParams
   try {
     const [lat, lng] = (q.get("near") ?? "").split(",").map(Number)

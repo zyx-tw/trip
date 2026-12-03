@@ -1,3 +1,4 @@
+import { LimitError, tooMany } from "@/lib/server/quota"
 import { viewer, writer } from "@/lib/server/auth"
 import { addShare, listShares } from "@/lib/server/inbox"
 import { InputError } from "@/lib/server/trips"
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
   try {
     return Response.json(addShare(who, body ?? {}), { status: 202 })
   } catch (error) {
+    if (error instanceof LimitError) return tooMany()
     if (error instanceof InputError)
       return Response.json({ error: error.message }, { status: 422 })
     throw error

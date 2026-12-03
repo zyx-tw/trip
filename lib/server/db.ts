@@ -153,6 +153,15 @@ const STEPS = [
   // the area's box. Such a trip keeps '' in both date columns; rebuilding trips would cascade into places.
   `alter table trips add column area text not null default '';
    alter table trips add column area_box text;`,
+  // Sign in with Apple, for the trip app: an Apple user id maps to one person here. An Apple sign-in
+  // lives in app_logins with kind 'apple' and no auth.zyx.tw session behind it. A release before this
+  // step asks auth.zyx.tw about such a row's sid, gets no, and deletes it: nobody gets in.
+  `create table apple_ids (
+     sub text primary key,
+     user_id text not null unique references users(id),
+     created_at integer not null
+   );
+   alter table app_logins add column kind text not null default 'zyx';`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

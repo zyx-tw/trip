@@ -1,3 +1,4 @@
+import { allow, tooMany } from "@/lib/server/quota"
 import { country } from "@/lib/countries"
 import { viewer } from "@/lib/server/auth"
 import { point, when } from "@/lib/server/params"
@@ -10,7 +11,9 @@ import { Busy, departuresFrom } from "@/lib/server/routing"
  * Without day and time it starts now; a later time pages further down the board.
  */
 export async function GET(req: Request) {
-  if (!(await viewer(req))) return new Response(null, { status: 401 })
+  const who = await viewer(req)
+  if (!who) return new Response(null, { status: 401 })
+  if (!allow(who, "transit")) return tooMany()
   const q = new URL(req.url).searchParams
   const at = point(q.get("at"))
   const name = (q.get("name") ?? "").trim()

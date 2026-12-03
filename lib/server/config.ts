@@ -29,6 +29,10 @@ export type Config = {
   appleTeamId: string | null
   /** A Claude API key; without it every shared post fails. */
   anthropicKey: string | null
+  /** The trip app's bundle id: the audience of the Apple identity tokens it sends. */
+  appleClientId: string
+  /** Whether an Apple ID nobody has used here before may sign up. Off: only known Apple IDs sign in. */
+  appleSignUp: boolean
 }
 
 let cached: Config | undefined
@@ -72,6 +76,8 @@ export function config(
       ? { teamId: apple[0], keyId: apple[1], key: apple[2] }
       : null,
     appleTeamId: apple[0] || null,
+    appleClientId: env.TRIP_APPLE_CLIENT_ID?.trim() || "tw.zyx.trip",
+    appleSignUp: env.TRIP_APPLE_SIGNUP !== "0",
   }
   return cached
 }

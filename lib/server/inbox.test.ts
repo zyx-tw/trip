@@ -97,6 +97,18 @@ test("one person sends at most 30 shares an hour", () => {
   ).not.toThrow()
 })
 
+test("someone other than the owner sends at most 30 shares a day, counted from the table", async () => {
+  const { LimitError } = await import("./quota")
+  db().prepare("insert or ignore into users (id, name, seen_at) values ('daily', 'Daily', 0)").run()
+  const daily = { id: "daily", owner: false }
+  const twoHoursAgo = Date.now() - 2 * 3_600_000
+  const put = db().prepare(
+    "insert into shares (id, user_id, text, status, created_at, updated_at) values (?, 'daily', 'x', 'failed', ?, ?)"
+  )
+  for (let i = 0; i < 30; i++) put.run(`daily-${i}`, twoHoursAgo, twoHoursAgo)
+  expect(() => addShare(daily, { text: "one more" })).toThrow(LimitError)
+})
+
 test("each person sees only their own inbox", () => {
   expect(listShares(mika).length).toBe(30)
   expect(listShares(owner).every((s) => s.by !== "Inbox")).toBe(true)

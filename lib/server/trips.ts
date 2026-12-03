@@ -226,11 +226,14 @@ export function listTrips(who: Viewer): Trip[] {
 const toPerson = (r: Row): Person => ({ id: String(r.id), name: String(r.name) })
 
 /** Everyone who has signed in here, the owner first. */
-export function listPeople(): Person[] {
+export function listPeople(): (Person & { via: "auth.zyx.tw" | "apple" })[] {
   return db()
-    .prepare("select id, name from users order by id != 'owner', seen_at")
+    .prepare(
+      "select id, name from users order by id != 'owner', seen_at"
+    )
     .all()
-    .map(toPerson)
+    // By id: an Apple sign-up keeps its apple- id after its Apple ID is unlinked.
+    .map((r) => ({ ...toPerson(r), via: String(r.id).startsWith("apple-") ? ("apple" as const) : ("auth.zyx.tw" as const) }))
 }
 
 /** Sets who besides the owner may see a trip: user ids from list_people. */
