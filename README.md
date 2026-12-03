@@ -30,6 +30,16 @@ TRIP_OPEN_DEV=1 TRIP_TOKEN=$(openssl rand -hex 32) bun run dev
 
 ci builds the image in the pull request; a merge to main ships it to VM 117 through land (`.github/workflows/release.yml`). The stack lives in `/opt/trip` with `compose.yaml` and `.env` (see `.env.example`).
 
+## Sign-in
+
+The owner signs in through auth.zyx.tw with a passkey. Everyone else signs in to the trip app with their Apple ID (`/api/app/apple`); a new Apple ID becomes a new person, never the owner. To let the owner sign in with Apple too, sign in with Apple once, then point that Apple ID at the owner in `/data/trip.db`:
+
+```sql
+update apple_ids set user_id = 'owner' where user_id = '<the new apple- id>';
+delete from app_logins where user_id = '<the new apple- id>';
+delete from users where id = '<the new apple- id>';
+```
+
 ## Data
 
 - Map tiles: OpenFreeMap, © OpenMapTiles, data © OpenStreetMap contributors.

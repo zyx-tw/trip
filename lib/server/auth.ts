@@ -78,14 +78,14 @@ async function login(
     | undefined
   if (!row || row.expires_at <= Date.now()) return null
   // An Apple sign-in has no auth.zyx.tw session: it stands while its Apple ID still maps to the
-  // person, and never as the owner.
+  // person. Sign-up never maps an Apple ID to the owner; only the owner's own link in the database does.
   if (row.kind === "apple" && row.sid.startsWith("apple:")) {
     // The sid names the Apple ID behind the sign-in: unlinking it, or linking another, ends it.
     const mapped = db()
       .prepare("select sub from apple_ids where user_id = ?")
       .get(row.user_id) as { sub: string } | undefined
-    if (mapped && row.sid === appleSid(mapped.sub) && row.user_id !== OWNER)
-      return { id: row.user_id, owner: false }
+    if (mapped && row.sid === appleSid(mapped.sub))
+      return { id: row.user_id, owner: row.user_id === OWNER }
   } else if (row.kind === "zyx" && (await gate().live(row.sid)))
     return { id: row.user_id, owner: row.user_id === OWNER }
   db().prepare(`delete from ${TABLE[kind]} where token_hash = ?`).run(hash)
@@ -298,7 +298,8 @@ const NAME_MAX = 40
 
 /**
  * Signs the trip app in with an Apple identity token and the nonce behind it. A known Apple ID
- * signs in as its person; a new one becomes a new person, when sign-up is on. Never the owner.
+ * signs in as its person; a new one becomes a new person, when sign-up is on, never the owner.
+ * The owner's Apple ID signs in as the owner once linked by hand (README, Sign-in).
  */
 export async function appleSignIn(body: {
   identity_token?: unknown
@@ -346,7 +347,6 @@ export async function appleSignIn(body: {
   } else {
     d.prepare("update users set seen_at = ? where id = ?").run(now, userId)
   }
-  if (userId === OWNER) return { error: "Apple sign-in failed", status: 401 }
   d.prepare("delete from app_logins where expires_at < ?").run(now)
   const token = randomBytes(32).toString("base64url")
   const expires = now + APPLE_SESSION_MS
