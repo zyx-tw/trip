@@ -171,6 +171,9 @@ const STEPS = [
    create trigger apple_ids_relink after update on apple_ids begin
      delete from app_logins where kind = 'apple' and (user_id = old.user_id or user_id = new.user_id);
    end;`,
+  // Apple IDs whose account was deleted, by hash, so they cannot sign up again at once and start
+  // fresh daily caps.
+  `create table deleted_apple_ids (sub_hash text primary key, deleted_at integer not null);`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

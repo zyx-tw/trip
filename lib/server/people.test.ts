@@ -94,6 +94,12 @@ test("deleting a person takes what is theirs alone and their name off shared pla
   db().prepare("insert into shares (id, user_id, url, text, status, created_at, updated_at) values ('s-gone', 'u-gone', '', 'x', 'done', 0, 0)").run()
   db().prepare("insert into app_logins (token_hash, sid, user_id, created_at, expires_at) values ('h-gone', 's', 'u-gone', 0, 9999999999999)").run()
 
+  // The owner's own saved place that names only them (a planned place moved back to saved).
+  const [ownersSaved] = trips.addPlaces(null, [{ name: "書店", lat: 35.0, lng: 135.7, country: "jp", attendees: ["u-gone"] }], owner)
+  const [noasSaved] = trips.addPlaces(null, [{ name: "Noa's", lat: 35.0, lng: 135.7, country: "jp" }], noa)
+  db().prepare("insert into logins (token_hash, sid, user_id, created_at, expires_at) values ('w-gone', 's', 'u-gone', 0, 9999999999999)").run()
+  db().prepare("insert into apple_ids (sub, user_id, created_at) values ('sub-gone', 'u-gone', 0)").run()
+
   trips.deletePerson("u-gone")
 
   const ids = (db().prepare("select id from places").all() as { id: string }[]).map((r) => r.id)
@@ -102,7 +108,10 @@ test("deleting a person takes what is theirs alone and their name off shared pla
   expect(ids).toContain(everyone.id)
   const kept = db().prepare("select attendees from places where id = ?").get(together.id) as { attendees: string }
   expect(JSON.parse(kept.attendees)).toEqual(["u-noa"])
-  for (const table of ["shares", "trip_members", "app_logins"])
+  expect(ids).toContain(ownersSaved.id)
+  expect(ids).toContain(noasSaved.id)
+  expect(db().prepare("select 1 from trip_members where trip_id = 'kyoto' and user_id = 'u-noa'").get()).toBeDefined()
+  for (const table of ["shares", "trip_members", "app_logins", "logins", "apple_ids"])
     expect(db().prepare(`select count(*) as n from ${table} where user_id = 'u-gone'`).get()).toEqual({ n: 0 })
   expect(db().prepare("select 1 from users where id = 'u-gone'").get()).toBeUndefined()
   expect(() => trips.deletePerson("owner")).toThrow("owner")

@@ -169,6 +169,17 @@ test("linking the same Apple ID again does not bring back sign-ins ended by unli
   db().prepare("delete from apple_ids where sub = 'owner-again'").run()
 })
 
+test("an Apple ID that deleted its account cannot sign up again the same day", async () => {
+  const first = await signIn("apple-sub-deleting")
+  if ("error" in first) throw new Error(first.error)
+  const who = await viewer(bearer(first.token))
+  const { deletePerson } = await import("./trips")
+  deletePerson(who!.id)
+  expect(await viewer(bearer(first.token))).toBeNull()
+  const again = await signIn("apple-sub-deleting")
+  expect("error" in again && again.status).toBe(429)
+})
+
 test("sign-up never makes the owner", async () => {
   const res = await signIn("apple-sub-fresh")
   if ("error" in res) throw new Error(res.error)

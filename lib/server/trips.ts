@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { placeEmoji } from "../emoji"
 import { COUNTRIES } from "../countries"
 import {
@@ -848,20 +848,31 @@ export function unsave(id: unknown, who: Viewer) {
 export function deletePerson(userId: string) {
   if (userId === OWNER_VIEWER.id) throw new InputError("the owner cannot be deleted")
   const d = db()
-  const trips = tripsOf(userId)
+  const touched = new Set(tripsOf(userId))
   const alone = JSON.stringify([userId])
   d.exec("begin")
   try {
     d.prepare("delete from places where user_id = ?").run(userId)
-    d.prepare("delete from places where attendees = ?").run(alone)
-    const shared = d
-      .prepare("select id, attendees from places where attendees like ?")
-      .all(`%${JSON.stringify(userId)}%`) as { id: string; attendees: string }[]
-    for (const row of shared) {
+    // A planned place only they go to. A saved place is someone else's even when it names only them.
+    for (const r of d.prepare("select trip_id from places where trip_id is not null and attendees = ?").all(alone))
+      touched.add(String(r.trip_id))
+    d.prepare("delete from places where trip_id is not null and attendees = ?").run(alone)
+    const named = d
+      .prepare("select id, trip_id, attendees from places where attendees like ?")
+      .all(`%${JSON.stringify(userId)}%`) as { id: string; trip_id: string | null; attendees: string }[]
+    for (const row of named) {
       const rest = (JSON.parse(row.attendees) as string[]).filter((id) => id !== userId)
-      // Never [] here: an empty list means everyone, and the place was someone's alone or a group's.
-      if (rest.length) d.prepare("update places set attendees = ? where id = ?").run(JSON.stringify(rest), row.id)
+      if (rest.length === JSON.parse(row.attendees).length) continue
+      // A planned place left here still has others on it; only a saved place can end up with [].
+      d.prepare("update places set attendees = ? where id = ?").run(JSON.stringify(rest), row.id)
+      if (row.trip_id) touched.add(row.trip_id)
     }
+    // Their Apple ID may not sign up again for a day: deleting cannot reset the daily caps.
+    for (const r of d.prepare("select sub from apple_ids where user_id = ?").all(userId))
+      d.prepare("insert or replace into deleted_apple_ids (sub_hash, deleted_at) values (?, ?)").run(
+        createHash("sha256").update(String(r.sub)).digest("hex"),
+        Date.now()
+      )
     for (const table of ["shares", "trip_members", "logins", "app_logins", "apple_ids"])
       d.prepare(`delete from ${table} where user_id = ?`).run(userId)
     d.prepare("delete from users where id = ?").run(userId)
@@ -871,5 +882,5 @@ export function deletePerson(userId: string) {
     throw error
   }
   emit(saved(userId))
-  for (const trip of trips) emit(trip)
+  for (const trip of touched) emit(trip)
 }
