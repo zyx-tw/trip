@@ -149,11 +149,30 @@ test("list_people tells Apple sign-ups from invited people, also once unlinked",
   expect(people.some((p) => p.id.startsWith("apple-") && p.via === "apple")).toBe(true)
 })
 
-test("an Apple sign-in row pointed at the owner does not count", async () => {
-  db().prepare("insert into apple_ids (sub, user_id, created_at) values ('forged', 'owner', 0)").run()
-  const res = await signIn("forged")
-  expect("error" in res).toBe(true)
-  db().prepare("delete from apple_ids where sub = 'forged'").run()
+test("an Apple ID linked to the owner by hand signs in as the owner", async () => {
+  db().prepare("insert into apple_ids (sub, user_id, created_at) values ('owner-apple', 'owner', 0)").run()
+  const res = await signIn("owner-apple")
+  if ("error" in res) throw new Error(res.error)
+  expect(await viewer(bearer(res.token))).toEqual({ id: "owner", owner: true })
+  db().prepare("delete from apple_ids where sub = 'owner-apple'").run()
+  expect(await viewer(bearer(res.token))).toBeNull()
+})
+
+test("linking the same Apple ID again does not bring back sign-ins ended by unlinking", async () => {
+  const link = db().prepare("insert into apple_ids (sub, user_id, created_at) values ('owner-again', 'owner', 0)")
+  link.run()
+  const idle = await signIn("owner-again")
+  if ("error" in idle) throw new Error(idle.error)
+  db().prepare("delete from apple_ids where sub = 'owner-again'").run()
+  link.run()
+  expect(await viewer(bearer(idle.token))).toBeNull()
+  db().prepare("delete from apple_ids where sub = 'owner-again'").run()
+})
+
+test("sign-up never makes the owner", async () => {
+  const res = await signIn("apple-sub-fresh")
+  if ("error" in res) throw new Error(res.error)
+  expect((await viewer(bearer(res.token)))?.owner).toBe(false)
 })
 
 test("with sign-up off, a new Apple ID is refused and a known one still signs in", async () => {

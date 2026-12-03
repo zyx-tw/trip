@@ -162,6 +162,15 @@ const STEPS = [
      created_at integer not null
    );
    alter table app_logins add column kind text not null default 'zyx';`,
+  // Unlinking an Apple ID, or pointing it elsewhere, ends its sign-ins at once, including ones idle
+  // meanwhile: linking the same Apple ID again must not bring them back. The link is a hand edit for
+  // the owner (README, Sign-in), so the database itself does this.
+  `create trigger apple_ids_unlink after delete on apple_ids begin
+     delete from app_logins where kind = 'apple' and user_id = old.user_id;
+   end;
+   create trigger apple_ids_relink after update on apple_ids begin
+     delete from app_logins where kind = 'apple' and (user_id = old.user_id or user_id = new.user_id);
+   end;`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }
