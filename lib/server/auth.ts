@@ -325,6 +325,11 @@ export async function appleSignIn(body: {
   if (!userId) {
     if (!config().appleSignUp)
       return { error: "sign-up is closed", status: 403 }
+    const deleted = d
+      .prepare("select deleted_at from deleted_apple_ids where sub_hash = ?")
+      .get(sha256hex(sub)) as { deleted_at: number } | undefined
+    if (deleted && deleted.deleted_at > now - 86_400_000)
+      return { error: "this Apple ID deleted its account today; sign up again tomorrow", status: 429 }
     const given =
       typeof body.name === "string" ? body.name.trim().slice(0, NAME_MAX) : ""
     // Ids of their own: an Apple sign-in can never name an existing person, the owner least of all.
