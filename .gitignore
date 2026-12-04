@@ -39,5 +39,4 @@ pnpm-debug.log*
 next-env.d.ts
 
 /data
-/public/maplibre
 !.env.example

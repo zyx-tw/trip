@@ -58,22 +58,17 @@ export function CornerLabel({
 }
 
 /**
- * Privacy and Terms, which every zyx.tw site shares at www.zyx.tw. They lead
- * the bottom left corner; the labels follow the site's
- * language.
+ * Privacy and Terms. They lead the bottom left corner. Trip keeps its own,
+ * since the app collects more than the other zyx.tw sites.
  */
-export function LegalLinks({
-  labels = { privacy: "Privacy", terms: "Terms" },
-}: {
-  labels?: { privacy: string; terms: string }
-}) {
+export function LegalLinks() {
   return (
     <>
-      <a href="https://www.zyx.tw/privacy" className={cornerLink}>
-        {labels.privacy}
+      <a href="/privacy" className={cornerLink}>
+        隱私權
       </a>
-      <a href="https://www.zyx.tw/terms" className={cornerLink}>
-        {labels.terms}
+      <a href="/terms" className={cornerLink}>
+        條款
       </a>
     </>
   )

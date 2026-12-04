@@ -9,9 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
-    "typecheck": "next typegen && tsc --noEmit",
-    "predev": "node scripts/copy-map-worker.mjs",
-    "prebuild": "node scripts/copy-map-worker.mjs"
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
@@ -20,7 +18,6 @@
     "cn": "^0.5.2",
     "jose": "^6.2.18",
     "lucide-react": "^1.81.0",
-    "maplibre-gl": "^6.19.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
