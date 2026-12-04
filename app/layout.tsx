@@ -8,7 +8,8 @@ import { NextPageDecode } from "@/components/page-decode-next";
 const notoSansTcNotoSansTc = Noto_Sans_TC({subsets:['latin'],variable:'--font-noto-sans-tc'});
 
 export const metadata: Metadata = {
-  title: "旅行",
+  title: ".trip",
+  description: "和朋友一起規劃旅行的 iPhone app。",
   icons: "https://www.zyx.tw/favicon.ico",
 };
 
