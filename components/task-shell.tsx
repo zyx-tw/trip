@@ -1,6 +1,6 @@
 "use client"
 
-import { BottomCorners, LegalLinks, TopCorners } from "./corners"
+import { BottomCorners, cornerLink, TopCorners } from "./corners"
 
 import { column, enterRow, page } from "../lib/layout"
 import { cn } from "../lib/utils"
@@ -27,7 +27,7 @@ export function TaskShell({
 }) {
   return (
     <>
-      <TopCorners fade nav={actions} />
+      <TopCorners fade nav={actions} trail={[{ label: "trip" }]} />
       <main
         id="task"
         className={cn(
@@ -36,15 +36,35 @@ export function TaskShell({
           wide && "max-w-none lg:max-w-6xl 2xl:max-w-6xl"
         )}
       >
-        <h1 className={cn("text-headline font-medium tracking-tight", enterRow(1))}>{title}</h1>
+        <h1
+          className={cn(
+            "text-headline font-medium tracking-tight",
+            enterRow(1)
+          )}
+        >
+          {title}
+        </h1>
         {description && (
           <p className={cn("mt-3 text-muted-foreground", enterRow(2))}>
             {description}
           </p>
         )}
-        <div className={cn("mt-15", enterRow(3))}>{children}</div>
+        <div className={cn("mt-20", enterRow(3))}>{children}</div>
       </main>
-      <BottomCorners fade links={<LegalLinks />} />
+      {/* trip keeps its own privacy policy and terms for the App Store, in Chinese like the site. */}
+      <BottomCorners
+        fade
+        links={
+          <>
+            <a href="/privacy" className={cornerLink}>
+              隱私權
+            </a>
+            <a href="/terms" className={cornerLink}>
+              條款
+            </a>
+          </>
+        }
+      />
     </>
   )
 }

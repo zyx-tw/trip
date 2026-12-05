@@ -63,6 +63,12 @@
   --color-data-high: var(--data-high);
   --color-data-mid: var(--data-mid);
   --color-data-low: var(--data-low);
+  --animate-cursor: terminal-cursor 1s step-end infinite;
+  @keyframes terminal-cursor {
+    50% {
+      opacity: 0;
+    }
+  }
 }
 
 :root {

@@ -241,10 +241,12 @@ export async function appLink(req: Request): Promise<Response> {
 }
 
 function confirmPage(challenge: string): Response {
-  const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>trip.zyx.tw</title><style>body{font:17px -apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;margin:0}
-button{font:inherit;padding:12px 28px;border-radius:999px;border:0;background:#111;color:#fff}</style></head>
-<body><form method="post" action="${APP_LINK}?challenge=${challenge}"><button>讓 zyx app 存取旅行</button></form></body></html>`
+  // ui.zyx.tw's light tokens and its solid 40px button, as on auth.zyx.tw.
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">
+<title>trip.zyx.tw</title><style>body{font:16px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;min-height:100svh;margin:0;background:oklch(0.993 0.001 90);color:oklch(0.24 0.012 60)}
+form{display:grid;gap:16px;justify-items:center}p{margin:0;color:oklch(0.5 0.01 70)}
+button{font:inherit;font-weight:500;height:40px;padding:0 16px;border-radius:10px;border:0;background:oklch(0.24 0.012 60);color:oklch(0.993 0.001 90);cursor:pointer}</style></head>
+<body><form method="post" action="${APP_LINK}?challenge=${challenge}"><p>to the zyx app</p><button>Allow</button></form></body></html>`
   return new Response(html, {
     headers: {
       "content-type": "text/html; charset=utf-8",
