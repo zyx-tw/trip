@@ -5,3 +5,6 @@ node_modules/
 coverage/
 pnpm-lock.yaml
 .pnpm-store/
+# Release Please writes these; its JSON is compact.
+.release-please-manifest.json
+CHANGELOG.md
