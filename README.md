@@ -109,7 +109,7 @@ Pointing the Apple ID elsewhere or deleting its row ends its sign-ins at once (t
 - Walks: the FOSSGIS OSRM foot server (routing.openstreetmap.de), at most 1 request a second, cached for 30 days.
 - Stations and exits: OpenStreetMap, built into `lib/data/stations-jp.json` by `scripts/build-stations.ts` (steps in its header). Data © OpenStreetMap contributors, ODbL.
 - Tokyo rail line status: ODPT train information, as the GTFS-Realtime alerts feed by mkuran.pl that Transitous also reads.
-- Timetables: Transitous (transitous.org, sources at transitous.org/sources), at most 1 request a second, cached for a day. Times are timetable data, not live.
+- Timetables: Transitous (transitous.org, sources at transitous.org/sources), at most 1 request a second, cached for 7 days. Times are timetable data, not live.
 
 Both are community services: lib/server/routing.ts names this app in its User-Agent and queues requests to each host.
 
