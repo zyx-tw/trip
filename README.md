@@ -1,34 +1,93 @@
-# trip
+<div align="center">
 
-Trip maps at trip.zyx.tw: each trip has days, each day has places in order, and every place opens in the map apps people use in that country. An agent adds, edits and removes places over MCP, and open pages update at once.
+<h1>trip</h1>
+
+<p><strong>Trip maps at trip.zyx.tw: days of places, map links and transit, edited by an agent.</strong></p>
+
+[![CI](https://img.shields.io/github/actions/workflow/status/zyx-tw/trip/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/zyx-tw/trip/actions)
+[![Live](https://img.shields.io/badge/live-trip.zyx.tw-000000?style=flat-square)](https://trip.zyx.tw)
+[![License](https://img.shields.io/github/license/zyx-tw/trip?style=flat-square)](LICENSE)
+
+**English** | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md)
+
+</div>
+
+Each trip has days, each day has places in order, and every place opens in the map apps people use in that country. An agent adds, edits and removes places over MCP, and open pages update at once.
 
 ## Features
 
-- A map of the trip's places, a pin color per day, and the list of days below it
-- The official name in the country's language and a Traditional Chinese name
-- Google Maps and Apple Maps links for each place, and transit routes to it
-- Between the places of a day: the walk (time, distance, the path on the map) or, past 1.5 km, the train or bus to take
-- MCP at `/mcp` with a bearer token: `list_trips`, `get_trip`, `save_trip`, `delete_trip`, `add_places`, `update_place`, `delete_places`, `plan_route`, `find_stations`, `station_departures`, `list_people`, `set_trip_members`, `read_post`, `find_place`, `share_post`, `list_shares`
-- People: anyone with an auth.zyx.tw passkey may sign in. The owner sees every trip; others see the trips they are members of (`set_trip_members`), read only. A place can name who goes (`attendees`); empty means everyone.
-- An API for apps, with the MCP token or a read-only one (`TRIP_READ_TOKEN`): `/api/trips/<id>`, `/api/photo`, `/api/stations?bbox=` (stations and their numbered exits), `/api/route?from=&to=` (a walk, or the next 5 transit trips with the path of each part and each line's status), `/api/departures?at=&name=` (the next trains from a station), `/api/post?url=` (an Instagram or Threads post's caption and pictures) and `/api/places?q=` (candidate places for an address or a name). `/api/saved?near=lat,lng` lists the caller's saved places (one worldwide collection per person; a trip shows the ones in its country), nearest first. Signed-in people and the MCP token, never the read-only token, may `POST /api/saved/shares` with a post's link or text: the server reads it and adds its places to the saved places; `GET /api/saved/shares` shows the inbox
-- Sign-in through auth.zyx.tw
+- **Map the trip**: the places on a map, a pin color per day, and the list of days below it.
+- **Name each place twice**: the official name in the country's language and a Traditional Chinese name.
+- **Open it anywhere**: Google Maps and Apple Maps links for each place, and transit routes to it.
+- **Connect the day**: the walk between 2 places (time, distance, path on the map). Past 1.5 km, the train or bus to take.
+- **Share with people**: the owner sees every trip, and members see their trips read only. A place can name who goes (`attendees`). Empty means everyone.
 
-## Countries
+## Quick start
 
-Everything that changes from one country to the next sits in `lib/countries/<code>.ts`: the map apps and their links. Add a country with one file and one line in `lib/countries/index.ts`.
+Open [trip.zyx.tw](https://trip.zyx.tw).
 
-## Development
+To run it locally:
 
 ```sh
 bun install
 TRIP_OPEN_DEV=1 TRIP_TOKEN=$(openssl rand -hex 32) bun run dev
 ```
 
-`TRIP_OPEN_DEV=1` treats every request as signed in and is refused in production.
+The page opens at `http://localhost:3000`. `TRIP_OPEN_DEV=1` treats every request as signed in, and production refuses it.
 
-## Deploy
+## Usage
 
-ci builds the image in the pull request; a merge to main ships it to VM 117 through land (`.github/workflows/release.yml`). The stack lives in `/opt/trip` with `compose.yaml` and `.env` (see `.env.example`).
+An agent edits trips over MCP at `/mcp`, with the bearer token `TRIP_TOKEN`:
+
+| Area | Tools |
+|------|-------|
+| Trips | `list_trips`, `get_trip`, `save_trip`, `delete_trip`, `set_trip_members`, `list_people` |
+| Places | `add_places`, `update_place`, `delete_places`, `find_place` |
+| Transit | `plan_route`, `find_stations`, `station_departures` |
+| Posts | `read_post`, `share_post`, `list_shares` |
+
+Apps use the HTTP API with the MCP token or the read-only `TRIP_READ_TOKEN`:
+
+| Route | Returns |
+|-------|---------|
+| `/api/trips/<id>` | one trip |
+| `/api/photo` | a place photo |
+| `/api/stations?bbox=` | stations and their numbered exits |
+| `/api/route?from=&to=` | a walk, or the next 5 transit trips with each part's path and each line's status |
+| `/api/departures?at=&name=` | the next trains from a station |
+| `/api/post?url=` | an Instagram or Threads post's caption and pictures |
+| `/api/places?q=` | candidate places for an address or a name |
+| `/api/saved?near=lat,lng` | the caller's saved places, nearest first (one worldwide collection per person) |
+
+Signed-in people and the MCP token, never the read-only token, may `POST /api/saved/shares` with a post's link or text. The server reads it and adds its places to the saved places. `GET /api/saved/shares` shows the inbox.
+
+## Configuration
+
+| Key | Sets | Default |
+|-----|------|---------|
+| `TRIP_ORIGIN` | Public URL of the app | `https://trip.zyx.tw` |
+| `TRIP_TOKEN` | MCP bearer token, 32 characters or more. Empty turns MCP off | empty |
+| `TRIP_READ_TOKEN` | A token that only reads, for the iOS app | empty |
+| `TRIP_GOOGLE_PLACES_KEY` | Google Places API (New) key for `find_place`. Without it, OpenStreetMap | empty |
+| `TRIP_APPLE_TEAM_ID`, `TRIP_APPLE_MAPS_KEY_ID`, `TRIP_APPLE_MAPS_KEY` | Apple Maps Server API key. The team id also names the app for Apple sign-in | empty |
+| `TRIP_ANTHROPIC_KEY` | Claude API key that picks places out of a shared post. Without it, shares fail | empty |
+| `TRIP_VERSION`, `TRIP_BIND`, `TRIP_PORT` | Image tag, bind address and port for `compose.yaml` | `latest`, `127.0.0.1`, `3000` |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Agent] -- MCP --> S[Next.js app]
+  B[Browser or iOS app] --> S
+  S --> D[(SQLite trip.db)]
+  S --> O[OSRM walks, Transitous timetables, OpenFreeMap tiles]
+```
+
+One Next.js app serves the page, MCP and the API, and keeps trips in SQLite. Walks, timetables and tiles come from community services. The tokens and API keys live in `.env` on the host.
+
+## Countries
+
+Everything that changes from one country to the next sits in `lib/countries/<code>.ts`: the map apps and their links. Add a country with one file and one line in `lib/countries/index.ts`.
 
 ## Sign-in
 
@@ -53,3 +112,31 @@ Pointing the Apple ID elsewhere or deleting its row ends its sign-ins at once (t
 - Timetables: Transitous (transitous.org, sources at transitous.org/sources), at most 1 request a second, cached for a day. Times are timetable data, not live.
 
 Both are community services: lib/server/routing.ts names this app in its User-Agent and queues requests to each host.
+
+## For AI agents
+
+Facts for coding agents and LLM tools. The rules for changing the code are in [AGENTS.md](AGENTS.md).
+
+- **Summary**: Next.js app for trip maps with places, map links, walks and transit, edited by agents over MCP.
+- **Type**: web
+- **Interfaces**: HTTP `https://trip.zyx.tw`, MCP at `/mcp` (streamable HTTP, bearer token), HTTP API under `/api`
+- **Install**: `bun install`
+- **Run**: `TRIP_OPEN_DEV=1 TRIP_TOKEN=$(openssl rand -hex 32) bun run dev`
+- **Verify**: `bun test lib`
+- **Config**: `TRIP_ORIGIN`, `TRIP_TOKEN`, `TRIP_READ_TOKEN`, `TRIP_GOOGLE_PLACES_KEY`, `TRIP_APPLE_TEAM_ID`, `TRIP_APPLE_MAPS_KEY_ID`, `TRIP_APPLE_MAPS_KEY`, `TRIP_ANTHROPIC_KEY`, `TRIP_VERSION`, `TRIP_BIND`, `TRIP_PORT`
+- **Secrets**: the tokens and API keys, in `.env` on the host. Never in the repo.
+- **Limits**: stations and exits exist only for Japan. Timetables are not live. Walks and timetables allow 1 request a second.
+
+## Development
+
+```sh
+git clone https://github.com/zyx-tw/trip && cd trip
+bun install
+bun run typecheck && bun run lint && bun test lib
+```
+
+CI runs the typecheck, lint and the tests, builds the image and smoke-tests it. A merge to main deploys the image.
+
+## License
+
+[MIT](LICENSE). The map and transit data keep the licenses listed under Data.
