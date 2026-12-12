@@ -22,7 +22,7 @@ const date = (description: string) => ({ type: "string", pattern: "^\\d{4}-\\d{2
 const placeFields = {
   name: str("The official name as written in the country, for example the Japanese name in Japan."),
   name_zh: str("The name in Traditional Chinese (台灣用語). Translate the meaning; keep a brand name as is. Empty when it would be the same."),
-  category: { type: "string", enum: [...CATEGORIES] },
+  category: { type: "string", enum: [...CATEGORIES], description: "The most specific one: yakiniku for a grilled-meat place (燒肉, 焼肉), food for other restaurants." },
   lat: { type: "number", minimum: -90, maximum: 90 },
   lng: { type: "number", minimum: -180, maximum: 180 },
   day: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "The day it is planned for, inside the trip's dates. null or absent: saved with no day yet." },
@@ -46,6 +46,7 @@ const placeFields = {
     items: { type: "string" },
     description: "Who goes, as user ids from list_people, for example a flight only some take. Empty (the default) means everyone on the trip. Replaces the list.",
   },
+  warning: str("A warning on the place instead of deleting it: why it may disappoint and where that came from, in one line of Traditional Chinese, at most 200 characters, for example 「Google 3.4（2,100 則）：多則說肉不新鮮」. The app shows it on the pin and the card. Give it only when 2 or more reviews share the problem. Empty string removes it."),
   apple_place_id: str("The Apple Maps place id (the place-id in a maps.apple.com/place link, I...). The page links to its Apple business page only when this is set."),
 }
 

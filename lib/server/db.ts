@@ -174,6 +174,9 @@ const STEPS = [
   // Apple IDs whose account was deleted, by hash, so they cannot sign up again at once and start
   // fresh daily caps.
   `create table deleted_apple_ids (sub_hash text primary key, deleted_at integer not null);`,
+  // A warning on a place: one line on why it may disappoint and where that came from, shown on its
+  // pin and card. '' for none. It warns instead of deleting a place someone saved.
+  `alter table places add column warning text not null default '';`,
 ]
 
 const globalDb = globalThis as unknown as { tripDb?: DatabaseSync }

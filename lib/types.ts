@@ -3,6 +3,7 @@ export const CATEGORIES = [
   "park",
   "museum",
   "food",
+  "yakiniku",
   "bar",
   "cafe",
   "sweets",
@@ -21,6 +22,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   park: "公園",
   museum: "博物館",
   food: "餐廳",
+  yakiniku: "燒肉",
   bar: "酒吧",
   cafe: "咖啡",
   sweets: "甜點",
@@ -39,6 +41,7 @@ export const CATEGORY_EMOJI: Record<Category, string> = {
   park: "🌳",
   museum: "🏛️",
   food: "🍜",
+  yakiniku: "🥩",
   bar: "🍺",
   cafe: "\u2615\ufe0f",
   sweets: "🍧",
@@ -80,6 +83,11 @@ export type Place = {
   googlePlaceId: string
   /** The place's business page in Apple Maps; empty when it has none. */
   applePlaceId: string
+  /**
+   * Why the place may disappoint, with its source, in one line, for example
+   * "Google 3.4 (2,100 reviews): several say the meat was not fresh". '' for none.
+   */
+  warning: string
   /** Pictures of the place, https addresses, shown when it is selected. */
   photos: string[]
   /** Other pages about the place: its own site, Instagram, Tabelog. */

@@ -109,6 +109,7 @@ const toPlaceRow = (r: Row, people: Map<string, string>): Omit<Place, "emoji"> =
   url: String(r.url),
   googlePlaceId: String(r.google_place_id),
   applePlaceId: String(r.apple_place_id),
+  warning: String(r.warning ?? ""),
   photos: JSON.parse(String(r.photos)) as string[],
   pages: JSON.parse(String(r.pages)) as Place["pages"],
   attendees: (JSON.parse(String(r.attendees)) as string[]).map((id) => ({ id, name: people.get(id) ?? id })),
@@ -155,6 +156,13 @@ function pages(value: unknown, field: string): string | undefined {
     return { label, url }
   })
   return JSON.stringify(out)
+}
+
+/** One line on why a place may disappoint, with its source; '' clears it. */
+function warning(value: unknown, field: string): string | undefined {
+  const line = text(value, field, 200)
+  if (line !== undefined && /[\r\n]/.test(line)) throw new InputError(`${field} must be one line`)
+  return line
 }
 
 function text(value: unknown, field: string, max = 500): string | undefined {
@@ -579,7 +587,7 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
           : (last.p ?? -1) + 1
       const id = newId()
       d.prepare(
-        "insert into places (id, trip_id, user_id, country, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, until, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "insert into places (id, trip_id, user_id, country, day, position, time, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, attendees, until, warning, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       ).run(
         id,
         day ? trip!.id : null,
@@ -602,6 +610,7 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
         pages(item.pages, `${at}.pages`) ?? "[]",
         attendees(item.attendees, `${at}.attendees`) ?? "[]",
         until,
+        warning(item.warning, `${at}.warning`) ?? "",
         now,
         now
       )
@@ -669,10 +678,11 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
     photos: photos(input.photos, "photos") ?? JSON.stringify(place.photos),
     pages: pages(input.pages, "pages") ?? JSON.stringify(place.pages),
     attendees: attendees(input.attendees, "attendees") ?? JSON.stringify(place.attendees.map((p) => p.id)),
+    warning: warning(input.warning, "warning") ?? place.warning,
   }
   db()
     .prepare(
-      "update places set trip_id = ?, user_id = ?, day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, attendees = ?, until = ?, updated_at = ? where id = ?"
+      "update places set trip_id = ?, user_id = ?, day = ?, position = ?, time = ?, name = ?, name_zh = ?, category = ?, lat = ?, lng = ?, address = ?, note = ?, url = ?, google_place_id = ?, apple_place_id = ?, photos = ?, pages = ?, attendees = ?, until = ?, warning = ?, updated_at = ? where id = ?"
     )
     .run(
       tripId,
@@ -694,6 +704,7 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
       next.pages,
       next.attendees,
       next.until,
+      next.warning,
       Date.now(),
       place.id
     )
@@ -734,7 +745,7 @@ function savedOn(trip: Trip, id: unknown, who: Viewer): Place {
 }
 
 const COLUMNS =
-  "country, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages"
+  "country, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, warning"
 
 /** A copy of a place as a new row: planned on a trip for one person, or saved by one person. */
 function copy(from: string, to: { tripId: string | null; userId: string | null; day: string | null; attendees: string }) {

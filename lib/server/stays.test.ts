@@ -27,6 +27,7 @@ const place = (
   url: "",
   googlePlaceId: "",
   applePlaceId: "",
+  warning: "",
   photos: [],
   pages: [],
   attendees: [],
