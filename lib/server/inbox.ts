@@ -70,7 +70,7 @@ const Picked = z.object({
         category: z
           .enum(CATEGORIES)
           .describe(
-            "The most specific one: park for a park or garden, museum for a museum or gallery, bar for a bar or izakaya, onsen for a hot spring or bathhouse, toilet for a public toilet."
+            "The most specific one: yakiniku for grilled meat (燒肉, 焼肉), park for a park or garden, museum for a museum or gallery, bar for a bar or izakaya, onsen for a hot spring or bathhouse, toilet for a public toilet."
           ),
         note: z.string().describe("Why go and what to order, from the text."),
         from_map: z

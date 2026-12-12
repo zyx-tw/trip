@@ -23,6 +23,7 @@ const place: Place = {
   url: "",
   googlePlaceId: "",
   applePlaceId: "",
+  warning: "",
   photos: [],
   pages: [],
   attendees: [],
