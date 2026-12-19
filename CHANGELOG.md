@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.0](https://github.com/zyx-tw/trip/compare/v0.0.1...v0.1.0) (2026-12-19)
+
+
+### Features
+
+* a warning on a place, and a yakiniku category ([#64](https://github.com/zyx-tw/trip/issues/64)) ([9ca6308](https://github.com/zyx-tw/trip/commit/9ca6308754f6742093483ceb4d9c5c0252e9b915)), closes [#63](https://github.com/zyx-tw/trip/issues/63)
+
+
+### Bug fixes
+
+* **corners:** keep the top corners fixed over a solid band on pages that scroll ([#69](https://github.com/zyx-tw/trip/issues/69)) ([e323904](https://github.com/zyx-tw/trip/commit/e3239049cebddef82a015e3b08f7f200776e648d))
+* **corners:** scroll the corners away instead of a fixed edge fade ([#67](https://github.com/zyx-tw/trip/issues/67)) ([0a958b8](https://github.com/zyx-tw/trip/commit/0a958b894700fdd2b76679314dd2cfbff58fe503))
+
 ## [0.0.1](https://github.com/zyx-tw/trip/compare/v0.0.1...v0.0.1) (2026-12-10)
 
 
