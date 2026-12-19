@@ -25,9 +25,11 @@ export function TaskShell({
   wide?: boolean
   children: React.ReactNode
 }) {
+  // The page grows with its content: the top corners scroll away and the
+  // bottom ones close the page, so nothing fixed sits over the task.
   return (
-    <>
-      <TopCorners fade nav={actions} trail={[{ label: "trip" }]} />
+    <div className="flex min-h-dvh flex-col">
+      <TopCorners scrolls nav={actions} trail={[{ label: "trip" }]} />
       <main
         id="task"
         className={cn(
@@ -53,7 +55,7 @@ export function TaskShell({
       </main>
       {/* trip keeps its own privacy policy and terms for the App Store, in Chinese like the site. */}
       <BottomCorners
-        fade
+        scrolls
         links={
           <>
             <a href="/privacy" className={cornerLink}>
@@ -65,6 +67,6 @@ export function TaskShell({
           </>
         }
       />
-    </>
+    </div>
   )
 }
