@@ -55,11 +55,12 @@
   }
   --text-headline: 2.5rem;
   --text-headline--line-height: 3rem;
-  --radius-control: 0.625rem;
+  --radius-control: 0.875rem;
+  --radius-window: 1.625rem;
   --shadow-window:
     0 12px 32px -8px oklch(0.24 0.012 60 / 18%),
     0 4px 8px -4px oklch(0.24 0.012 60 / 10%);
-  --radius-inner: 0.375rem;
+  --radius-inner: 0.625rem;
   --color-data-high: var(--data-high);
   --color-data-mid: var(--data-mid);
   --color-data-low: var(--data-low);
@@ -83,7 +84,7 @@
   --border: oklch(0.24 0.012 60 / 12%);
   --input: oklch(0.24 0.012 60 / 18%);
   --ring: oklch(0.24 0.012 60);
-  --radius: 0.625rem;
+  --radius: 0.875rem;
   --bezel: 0px;
   --gutter: 0.75rem;
   --data-low: oklch(0.72 0.15 150);
