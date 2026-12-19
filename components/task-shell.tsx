@@ -25,8 +25,8 @@ export function TaskShell({
   wide?: boolean
   children: React.ReactNode
 }) {
-  // The page grows with its content: the top corners scroll away and the
-  // bottom ones close the page, so nothing fixed sits over the task.
+  // The page grows with its content: the top corners stay fixed over a
+  // solid band and the bottom ones close the page.
   return (
     <div className="flex min-h-dvh flex-col">
       <TopCorners scrolls nav={actions} trail={[{ label: "trip" }]} />

@@ -13,11 +13,12 @@ export { CornerTip }
  * text-body (16px on 24px lines). An item in a corner
  * can carry a tip (`CornerTip`), which opens toward the page.
  *
- * On a page that scrolls (`scrolls`), nothing stays fixed over the content:
- * the top corners sit at the top of the page and scroll away with it, and
- * the bottom corners become the page's last line. Safari 26 on iPhone draws
- * the page on under its floating toolbar, so a fixed layer over scrolling
- * content shows a seam there.
+ * On a page that scrolls (`scrolls`), the top corners stay fixed, so the
+ * mark and the nav are one tap away anywhere on the page, over a solid band
+ * of the background that keeps them readable as text passes under them. The
+ * bottom corners become the page's last line instead: Safari 26 on iPhone
+ * draws the page on under its floating toolbar, so a fixed layer at the
+ * bottom of scrolling content shows a seam there.
  */
 
 const AT: Record<At, string> = {
@@ -180,14 +181,19 @@ export function TopCorners({
   nav?: React.ReactNode
   /** On a phone, fold the nav behind a MENU link so the trail has room. */
   foldNav?: boolean
-  /** The page scrolls: the corners sit at its top and scroll away with it. */
+  /** The page scrolls: the corners stay fixed over a solid band. */
   scrolls?: boolean
   /** On each corner, e.g. an entrance animation or a theme scope. */
   className?: string
 }) {
-  const corner = cn(scrolls && "absolute", className)
+  const corner = className
   return (
-    <header>
+    /* A solid band of the page color, never a fade, keeps the fixed corners
+       readable over the content scrolling under them. */
+    <header
+      data-slot="corner-band"
+      className={cn(scrolls && "fixed inset-x-0 top-0 z-50 h-12 bg-background")}
+    >
       {/* With a trail the corner ends 288px from the right edge, clear of a
           four-item nav, so a long name truncates instead of running into it.
           A phone has no room for both: there the nav marks the page, or,
