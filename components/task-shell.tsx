@@ -1,6 +1,11 @@
 "use client"
 
-import { BottomCorners, cornerLink, TopCorners } from "./corners"
+import {
+  BottomCorners,
+  cornerLink,
+  TopCorners,
+  useColumnUnderCorners,
+} from "./corners"
 
 import { column, enterRow, page } from "../lib/layout"
 import { cn } from "../lib/utils"
@@ -27,9 +32,12 @@ export function TaskShell({
 }) {
   // The page grows with its content: the top corners stay fixed over a
   // solid band and the bottom ones close the page.
+  // A band under the top corners only where the column runs under them;
+  // on a wide screen all four corners stay clear and the page scrolls under.
+  const under = useColumnUnderCorners()
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopCorners scrolls nav={actions} trail={[{ label: "trip" }]} />
+      <TopCorners scrolls={under} nav={actions} trail={[{ label: "trip" }]} />
       <main
         id="task"
         className={cn(
@@ -55,7 +63,7 @@ export function TaskShell({
       </main>
       {/* trip keeps its own privacy policy and terms for the App Store, in Chinese like the site. */}
       <BottomCorners
-        scrolls
+        scrolls={under}
         links={
           <>
             <a href="/privacy" className={cornerLink}>

@@ -31,9 +31,12 @@ const loading = (g.tripPhotos ??= new Map())
  */
 export function visibleTo(url: string, who: { id: string; owner: boolean }) {
   if (listedFor(url, "trip_id is null and user_id = ?", who.id)) return true
-  if (who.owner && listedFor(url, "trip_id is not null and ? = ''", "")) return true
+  if (who.owner && listedFor(url, "trip_id is not null and ? = ''", ""))
+    return true
   if (!listed(url)) return false
-  return tripsOf(who.id).some((id) => getTrip(id, who)?.places.some((p) => p.photos.includes(url)))
+  return tripsOf(who.id).some((id) =>
+    getTrip(id, who)?.places.some((p) => p.photos.includes(url))
+  )
 }
 
 /** True when some place lists this address as a photo, so the route fetches nothing else. */
@@ -42,7 +45,9 @@ const listed = (url: string) => listedFor(url, "? is not null", "")
 /** True when a place that matches `where` lists this address as a photo, so the route fetches nothing else. */
 function listedFor(url: string, where: string, id: string) {
   const rows = db()
-    .prepare(`select photos from places where instr(photos, ?) > 0 and (${where})`)
+    .prepare(
+      `select photos from places where instr(photos, ?) > 0 and (${where})`
+    )
     .all(JSON.stringify(url).slice(1, -1), id) as { photos: string }[]
   return rows.some((r) => (JSON.parse(r.photos) as string[]).includes(url))
 }

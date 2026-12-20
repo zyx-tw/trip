@@ -308,8 +308,7 @@ export async function appleSignIn(body: {
   nonce?: unknown
   name?: unknown
 }): Promise<
-  | { token: string; expires_at: number }
-  | { error: string; status: number }
+  { token: string; expires_at: number } | { error: string; status: number }
 > {
   const sub = await verifyApple(
     body.identity_token,
@@ -321,8 +320,7 @@ export async function appleSignIn(body: {
   const now = Date.now()
   let userId = (
     d.prepare("select user_id from apple_ids where sub = ?").get(sub) as
-      | { user_id: string }
-      | undefined
+      { user_id: string } | undefined
   )?.user_id
   if (!userId) {
     if (!config().appleSignUp)
@@ -331,7 +329,11 @@ export async function appleSignIn(body: {
       .prepare("select deleted_at from deleted_apple_ids where sub_hash = ?")
       .get(sha256hex(sub)) as { deleted_at: number } | undefined
     if (deleted && deleted.deleted_at > now - 86_400_000)
-      return { error: "this Apple ID deleted its account today; sign up again tomorrow", status: 429 }
+      return {
+        error:
+          "this Apple ID deleted its account today; sign up again tomorrow",
+        status: 429,
+      }
     const given =
       typeof body.name === "string" ? body.name.trim().slice(0, NAME_MAX) : ""
     // Ids of their own: an Apple sign-in can never name an existing person, the owner least of all.
@@ -359,13 +361,7 @@ export async function appleSignIn(body: {
   const expires = now + APPLE_SESSION_MS
   d.prepare(
     "insert into app_logins (token_hash, sid, user_id, created_at, expires_at, kind) values (?, ?, ?, ?, ?, 'apple')"
-  ).run(
-    sha256(token).toString("hex"),
-    appleSid(sub),
-    userId,
-    now,
-    expires
-  )
+  ).run(sha256(token).toString("hex"), appleSid(sub), userId, now, expires)
   return { token, expires_at: expires }
 }
 

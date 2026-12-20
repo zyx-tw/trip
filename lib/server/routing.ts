@@ -74,10 +74,14 @@ async function cached<T>(
           )
           .run(key, JSON.stringify(value), Date.now())
         // Expired rows are never read again; drop them so the cache cannot grow without end.
-        db().prepare("delete from route_cache where created_at < ?").run(Date.now() - MAX_TTL)
+        db()
+          .prepare("delete from route_cache where created_at < ?")
+          .run(Date.now() - MAX_TTL)
         // And keep at most CACHE_ROWS, newest first, so a busy caller cannot fill the disk.
         db()
-          .prepare("delete from route_cache where key not in (select key from route_cache order by created_at desc limit ?)")
+          .prepare(
+            "delete from route_cache where key not in (select key from route_cache order by created_at desc limit ?)"
+          )
           .run(CACHE_ROWS)
       }
       return value
@@ -115,7 +119,10 @@ const at = (p: { lat: number; lng: number }) =>
 
 type Walk = { minutes: number; meters: number; line: [number, number][] }
 
-export function walk(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<Walk | null> {
+export function walk(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): Promise<Walk | null> {
   return cached(`walk:${at(a)};${at(b)}`, WALK_TTL, () =>
     paced("osrm", async () => {
       const body = (await getJson(
@@ -319,7 +326,10 @@ export async function tripLegs(trip: TripWithPlaces): Promise<Leg[]> {
 }
 
 /** The points of an encoded polyline, as [lng, lat]. */
-export function decodePolyline(points: string, precision: number): [number, number][] {
+export function decodePolyline(
+  points: string,
+  precision: number
+): [number, number][] {
   const scale = 10 ** precision
   const line: [number, number][] = []
   let lat = 0
@@ -361,7 +371,13 @@ export type Segment = {
 }
 
 /** One way to ride there. */
-export type Trip = { minutes: number; departs: string; arrives: string; transfers: number; segments: Segment[] }
+export type Trip = {
+  minutes: number
+  departs: string
+  arrives: string
+  transfers: number
+  segments: Segment[]
+}
 
 export type Route =
   | { mode: "walk"; minutes: number; meters: number; line: [number, number][] }
@@ -381,7 +397,10 @@ export async function routeBetween(
   opts: { day: string; time: string; timeZone: string }
 ): Promise<Route | null> {
   // The same 6 decimals in the cache key and in the request, so keys never alias.
-  const round = (p: { lat: number; lng: number }) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) })
+  const round = (p: { lat: number; lng: number }) => ({
+    lat: +p.lat.toFixed(6),
+    lng: +p.lng.toFixed(6),
+  })
   a = round(a)
   b = round(b)
   const asWalk = async () => {
@@ -390,7 +409,8 @@ export async function routeBetween(
   }
   // Trip pages and MCP share these queues; a map client waits at most a few jobs.
   const busy = (host: string) => {
-    if ((waiting.get(host) ?? 0) >= ROUTE_QUEUE_MAX) throw new Busy(`${host} is busy`)
+    if ((waiting.get(host) ?? 0) >= ROUTE_QUEUE_MAX)
+      throw new Busy(`${host} is busy`)
   }
   if (meters(a, b) <= WALK_LIMIT_M) {
     busy("osrm")
@@ -398,36 +418,45 @@ export async function routeBetween(
   }
   const when = `${opts.day}T${opts.time}:00${offset(opts.day, opts.timeZone)}`
   // Without alerts: they change by the minute and are added after the cache.
-  const trips = await cached(`trips:${at(a)};${at(b)};${when};${TRIPS}`, TRANSIT_TTL, () => {
-    // Only a fetch waits in the queue; a cached or in-flight route never gets busy.
-    busy("transitous")
-    return paced("transitous", async () => {
-      const url = new URL("https://api.transitous.org/api/v5/plan")
-      url.searchParams.set("fromPlace", `${a.lat},${a.lng}`)
-      url.searchParams.set("toPlace", `${b.lat},${b.lng}`)
-      url.searchParams.set("time", when)
-      url.searchParams.set("numItineraries", String(TRIPS))
-      const body = (await getJson(url.href)) as { itineraries?: Itinerary[] }
-      const found = (body.itineraries ?? []).slice(0, TRIPS).map((it) => ({
-        minutes: Math.round(it.duration / 60),
-        departs: clock(it.startTime, opts.timeZone),
-        arrives: clock(it.endTime, opts.timeZone),
-        transfers: it.transfers,
-        segments: it.legs.map((l) => ({
-          mode: l.mode,
-          routeId: l.routeId ?? "",
-          name: l.mode === "WALK" ? "" : l.displayName || l.routeShortName || l.mode,
-          color: l.routeColor ? `#${l.routeColor}` : "",
-          from: l.from.name,
-          to: l.to.name,
-          departs: clock(l.startTime, opts.timeZone),
-          arrives: clock(l.endTime, opts.timeZone),
-          line: l.legGeometry ? decodePolyline(l.legGeometry.points, l.legGeometry.precision) : [],
-        })),
-      }))
-      return found.length ? found : null
-    })
-  })
+  const trips = await cached(
+    `trips:${at(a)};${at(b)};${when};${TRIPS}`,
+    TRANSIT_TTL,
+    () => {
+      // Only a fetch waits in the queue; a cached or in-flight route never gets busy.
+      busy("transitous")
+      return paced("transitous", async () => {
+        const url = new URL("https://api.transitous.org/api/v5/plan")
+        url.searchParams.set("fromPlace", `${a.lat},${a.lng}`)
+        url.searchParams.set("toPlace", `${b.lat},${b.lng}`)
+        url.searchParams.set("time", when)
+        url.searchParams.set("numItineraries", String(TRIPS))
+        const body = (await getJson(url.href)) as { itineraries?: Itinerary[] }
+        const found = (body.itineraries ?? []).slice(0, TRIPS).map((it) => ({
+          minutes: Math.round(it.duration / 60),
+          departs: clock(it.startTime, opts.timeZone),
+          arrives: clock(it.endTime, opts.timeZone),
+          transfers: it.transfers,
+          segments: it.legs.map((l) => ({
+            mode: l.mode,
+            routeId: l.routeId ?? "",
+            name:
+              l.mode === "WALK"
+                ? ""
+                : l.displayName || l.routeShortName || l.mode,
+            color: l.routeColor ? `#${l.routeColor}` : "",
+            from: l.from.name,
+            to: l.to.name,
+            departs: clock(l.startTime, opts.timeZone),
+            arrives: clock(l.endTime, opts.timeZone),
+            line: l.legGeometry
+              ? decodePolyline(l.legGeometry.points, l.legGeometry.precision)
+              : [],
+          })),
+        }))
+        return found.length ? found : null
+      })
+    }
+  )
   const transit = trips && (await withAlerts(trips))
   if (transit) return { mode: "transit", ...transit[0], trips: transit }
   // Transitous drops transit slower than walking, so no trip can still mean a walk.
@@ -436,14 +465,21 @@ export async function routeBetween(
   return asWalk()
 }
 
-type CachedTrip = Omit<Trip, "segments"> & { segments: (Omit<Segment, "alert"> & { routeId: string })[] }
+type CachedTrip = Omit<Trip, "segments"> & {
+  segments: (Omit<Segment, "alert"> & { routeId: string })[]
+}
 
 /** Adds each ride's line status now, and drops the route ids the client has no use for. */
 async function withAlerts(trips: CachedTrip[]): Promise<Trip[]> {
   return Promise.all(
     trips.map(async (t) => ({
       ...t,
-      segments: await Promise.all(t.segments.map(async ({ routeId, ...s }) => ({ ...s, alert: await alertFor(routeId) }))),
+      segments: await Promise.all(
+        t.segments.map(async ({ routeId, ...s }) => ({
+          ...s,
+          alert: await alertFor(routeId),
+        }))
+      ),
     }))
   )
 }
@@ -468,7 +504,12 @@ export type Departure = {
 }
 
 type StopTime = {
-  place: { name: string; departure?: string; scheduledDeparture?: string; track?: string }
+  place: {
+    name: string
+    departure?: string
+    scheduledDeparture?: string
+    track?: string
+  }
   mode: string
   realTime: boolean
   headsign: string
@@ -497,24 +538,40 @@ export async function departuresFrom(
   from?: { day: string; time: string }
 ): Promise<Departure[]> {
   p = { lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) }
-  const now = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }).format(new Date())
+  const now = new Intl.DateTimeFormat("sv-SE", {
+    timeZone,
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date())
   const start = from ?? { day: now.slice(0, 10), time: now.slice(11, 16) }
   const time = `${start.day}T${start.time}:00${offset(start.day, timeZone)}`
-  const rows = await cached(`departures:${at(p)};${name};${time}`, DEPARTURES_TTL, () => {
-    if ((waiting.get("transitous") ?? 0) >= ROUTE_QUEUE_MAX) throw new Busy("transitous is busy")
-    return paced("transitous", async () => {
-      const url = new URL("https://api.transitous.org/api/v5/stoptimes")
-      url.searchParams.set("center", `${p.lat},${p.lng}`)
-      url.searchParams.set("radius", String(STATION_RADIUS_M))
-      url.searchParams.set("n", String(DEPARTURES * 2))
-      url.searchParams.set("time", time)
-      const body = (await getJson(url.href)) as { stopTimes?: StopTime[] }
-      return body.stopTimes ?? []
-    })
-  })
+  const rows = await cached(
+    `departures:${at(p)};${name};${time}`,
+    DEPARTURES_TTL,
+    () => {
+      if ((waiting.get("transitous") ?? 0) >= ROUTE_QUEUE_MAX)
+        throw new Busy("transitous is busy")
+      return paced("transitous", async () => {
+        const url = new URL("https://api.transitous.org/api/v5/stoptimes")
+        url.searchParams.set("center", `${p.lat},${p.lng}`)
+        url.searchParams.set("radius", String(STATION_RADIUS_M))
+        url.searchParams.set("n", String(DEPARTURES * 2))
+        url.searchParams.set("time", time)
+        const body = (await getJson(url.href)) as { stopTimes?: StopTime[] }
+        return body.stopTimes ?? []
+      })
+    }
+  )
   // A bare train number for a line name is the national feed repeating a train a regional feed names properly.
-  const all = (rows ?? []).filter((s) => !s.cancelled && s.place.departure && !/^\d+$/.test(s.displayName || s.routeShortName || ""))
-  const named = all.filter((s) => s.place.name === name || s.place.name.startsWith(`${name} `))
+  const all = (rows ?? []).filter(
+    (s) =>
+      !s.cancelled &&
+      s.place.departure &&
+      !/^\d+$/.test(s.displayName || s.routeShortName || "")
+  )
+  const named = all.filter(
+    (s) => s.place.name === name || s.place.name.startsWith(`${name} `)
+  )
   const seen = new Set<string>()
   const out: Departure[] = []
   for (const s of named.length ? named : all) {
@@ -527,7 +584,11 @@ export async function departuresFrom(
     out.push({
       time: clock(s.place.departure!, timeZone),
       planned: clock(planned, timeZone),
-      delay: s.realTime ? Math.round((Date.parse(s.place.departure!) - Date.parse(planned)) / 60_000) : null,
+      delay: s.realTime
+        ? Math.round(
+            (Date.parse(s.place.departure!) - Date.parse(planned)) / 60_000
+          )
+        : null,
       mode: s.mode,
       line,
       color: s.routeColor ? `#${s.routeColor}` : "",

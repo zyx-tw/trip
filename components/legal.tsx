@@ -9,7 +9,9 @@ export function Section({
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-medium">{title}</h2>
-      <div className="flex flex-col gap-3 text-muted-foreground">{children}</div>
+      <div className="flex flex-col gap-3 text-muted-foreground">
+        {children}
+      </div>
     </section>
   )
 }

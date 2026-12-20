@@ -41,9 +41,19 @@ async function token(
 }
 
 test("a token Apple did not sign writes nothing", async () => {
-  const before = (db().prepare("select count(*) as n from spent_tokens").get() as { n: number }).n
+  const before = (
+    db().prepare("select count(*) as n from spent_tokens").get() as {
+      n: number
+    }
+  ).n
   for (let i = 0; i < 50; i++) await verifyApple("junk", issueNonce(), AUD)
-  expect((db().prepare("select count(*) as n from spent_tokens").get() as { n: number }).n).toBe(before)
+  expect(
+    (
+      db().prepare("select count(*) as n from spent_tokens").get() as {
+        n: number
+      }
+    ).n
+  ).toBe(before)
 })
 
 test("a valid token gives its sub, once per nonce", async () => {
@@ -59,7 +69,9 @@ test("a nonce this server never signed, or one past its 5 minutes, fails", async
   expect(await verifyApple(await token(forged), forged, AUD)).toBeNull()
   const old = issueNonce(Date.now() - 6 * 60_000)
   expect(await verifyApple(await token(old), old, AUD)).toBeNull()
-  expect(await verifyApple(await token("A".repeat(43)), "A".repeat(43), AUD)).toBeNull()
+  expect(
+    await verifyApple(await token("A".repeat(43)), "A".repeat(43), AUD)
+  ).toBeNull()
 })
 
 test("handing out nonces stores nothing", () => {
@@ -96,15 +108,23 @@ test("alg none and HS256 fail", async () => {
 test("a key Apple does not hold fails", async () => {
   const other = await generateKeyPair("RS256")
   const n = issueNonce()
-  expect(await verifyApple(await token(n, {}, { key: other.privateKey }), n, AUD)).toBeNull()
+  expect(
+    await verifyApple(await token(n, {}, { key: other.privateKey }), n, AUD)
+  ).toBeNull()
 })
 
 const bearer = (t: string) =>
-  new Request("http://localhost/api/trips", { headers: { authorization: `Bearer ${t}` } })
+  new Request("http://localhost/api/trips", {
+    headers: { authorization: `Bearer ${t}` },
+  })
 
 async function signIn(sub: string, name?: string) {
   const n = issueNonce()
-  return appleSignIn({ identity_token: await token(n, { sub }), nonce: n, name })
+  return appleSignIn({
+    identity_token: await token(n, { sub }),
+    nonce: n,
+    name,
+  })
 }
 
 test("a new Apple ID becomes a new person, never the owner; the same one comes back to it", async () => {
@@ -113,12 +133,20 @@ test("a new Apple ID becomes a new person, never the owner; the same one comes b
   const who = await viewer(bearer(first.token))
   expect(who?.owner).toBe(false)
   expect(who?.id.startsWith("apple-")).toBe(true)
-  const name = db().prepare("select name from users where id = ?").get(who!.id) as { name: string }
+  const name = db()
+    .prepare("select name from users where id = ?")
+    .get(who!.id) as { name: string }
   expect(name.name).toBe("小明")
   const again = await signIn("apple-sub-2", "別的名字")
   if ("error" in again) throw new Error(again.error)
   expect((await viewer(bearer(again.token)))?.id).toBe(who!.id)
-  expect((db().prepare("select name from users where id = ?").get(who!.id) as { name: string }).name).toBe("小明")
+  expect(
+    (
+      db().prepare("select name from users where id = ?").get(who!.id) as {
+        name: string
+      }
+    ).name
+  ).toBe("小明")
 })
 
 test("removing the Apple ID ends its sign-ins", async () => {
@@ -133,7 +161,9 @@ test("linking another Apple ID to the person ends the old sign-ins", async () =>
   const res = await signIn("apple-sub-4")
   if ("error" in res) throw new Error(res.error)
   const who = await viewer(bearer(res.token))
-  db().prepare("update apple_ids set sub = 'apple-sub-5' where user_id = ?").run(who!.id)
+  db()
+    .prepare("update apple_ids set sub = 'apple-sub-5' where user_id = ?")
+    .run(who!.id)
   expect(await viewer(bearer(res.token))).toBeNull()
 })
 
@@ -146,11 +176,17 @@ test("list_people tells Apple sign-ups from invited people, also once unlinked",
   expect(listPeople().find((p) => p.id === who!.id)?.via).toBe("apple")
   const people = listPeople()
   expect(people.find((p) => p.id === "owner")?.via).toBe("auth.zyx.tw")
-  expect(people.some((p) => p.id.startsWith("apple-") && p.via === "apple")).toBe(true)
+  expect(
+    people.some((p) => p.id.startsWith("apple-") && p.via === "apple")
+  ).toBe(true)
 })
 
 test("an Apple ID linked to the owner by hand signs in as the owner", async () => {
-  db().prepare("insert into apple_ids (sub, user_id, created_at) values ('owner-apple', 'owner', 0)").run()
+  db()
+    .prepare(
+      "insert into apple_ids (sub, user_id, created_at) values ('owner-apple', 'owner', 0)"
+    )
+    .run()
   const res = await signIn("owner-apple")
   if ("error" in res) throw new Error(res.error)
   expect(await viewer(bearer(res.token))).toEqual({ id: "owner", owner: true })
@@ -159,7 +195,9 @@ test("an Apple ID linked to the owner by hand signs in as the owner", async () =
 })
 
 test("linking the same Apple ID again does not bring back sign-ins ended by unlinking", async () => {
-  const link = db().prepare("insert into apple_ids (sub, user_id, created_at) values ('owner-again', 'owner', 0)")
+  const link = db().prepare(
+    "insert into apple_ids (sub, user_id, created_at) values ('owner-again', 'owner', 0)"
+  )
   link.run()
   const idle = await signIn("owner-again")
   if ("error" in idle) throw new Error(idle.error)

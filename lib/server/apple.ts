@@ -1,4 +1,9 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto"
 import { type JWTVerifyGetKey, createRemoteJWKSet, jwtVerify } from "jose"
 import { spendToken } from "./db"
 
@@ -15,9 +20,7 @@ const g = globalThis as unknown as {
 
 /** Apple's signing keys, fetched and cached by jose. */
 const appleKeys = () =>
-  (g.tripAppleKeys ??= createRemoteJWKSet(
-    new URL(`${APPLE_ISSUER}/auth/keys`)
-  ))
+  (g.tripAppleKeys ??= createRemoteJWKSet(new URL(`${APPLE_ISSUER}/auth/keys`)))
 
 /** Signs this process's nonces. A restart makes a new key; a nonce from before it fails and the app asks again. */
 const nonceKey = () => (g.tripNonceKey ??= randomBytes(32))
@@ -47,7 +50,8 @@ function signedNonce(nonce: string): boolean {
   const expires = Number(body.slice(body.indexOf(".") + 1))
   const given = Buffer.from(nonce.slice(at + 1))
   const want = Buffer.from(mac(body))
-  if (given.length !== want.length || !timingSafeEqual(given, want)) return false
+  if (given.length !== want.length || !timingSafeEqual(given, want))
+    return false
   return expires >= Date.now()
 }
 
@@ -85,7 +89,11 @@ export async function verifyApple(
       requiredClaims: ["sub", "exp", "iat", "nonce"],
     })
     if (payload.nonce !== sha256hex(nonce)) return null
-    if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 255)
+    if (
+      typeof payload.sub !== "string" ||
+      !payload.sub ||
+      payload.sub.length > 255
+    )
       return null
     // Only a token Apple signed for this app reaches the database: a stranger's junk writes nothing.
     // The insert is atomic, so of two requests with the same token only one gets through.

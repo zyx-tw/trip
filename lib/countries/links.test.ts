@@ -34,9 +34,15 @@ test("a place without ids has no links", () => {
 })
 
 test("ids open the business pages, Google first", () => {
-  const links = jp.placeLinks({ ...place, googlePlaceId: "ChIJ123", applePlaceId: "I456" })
+  const links = jp.placeLinks({
+    ...place,
+    googlePlaceId: "ChIJ123",
+    applePlaceId: "I456",
+  })
   expect(links.map((l) => l.label)).toEqual(["Google", "Apple"])
-  expect(links[0].url).toBe(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("ひみつ堂")}&query_place_id=ChIJ123`)
+  expect(links[0].url).toBe(
+    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("ひみつ堂")}&query_place_id=ChIJ123`
+  )
   expect(links[1].url).toBe("https://maps.apple.com/place?place-id=I456")
 })
 

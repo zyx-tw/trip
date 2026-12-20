@@ -10,12 +10,18 @@ const PREFIX = "jp-tokyo-rail_"
 
 export type Alert = { title: string; text: string }
 
-type Store = { at: number; byRoute: Map<string, Alert>; loading?: Promise<void> }
+type Store = {
+  at: number
+  byRoute: Map<string, Alert>
+  loading?: Promise<void>
+}
 const g = globalThis as unknown as { tripAlerts?: Store }
 const store: Store = (g.tripAlerts ??= { at: 0, byRoute: new Map() })
 
 /** The alert on a Transitous route id, if its line has one now. */
-export async function alertFor(routeId: string | undefined): Promise<Alert | null> {
+export async function alertFor(
+  routeId: string | undefined
+): Promise<Alert | null> {
   if (!routeId?.startsWith(PREFIX)) return null
   await refresh()
   return store.byRoute.get(routeId.slice(PREFIX.length)) ?? null
@@ -29,7 +35,10 @@ async function refresh() {
 
 async function load() {
   try {
-    const res = await fetch(FEED, { headers: { "user-agent": "trip.zyx.tw" }, signal: AbortSignal.timeout(5000) })
+    const res = await fetch(FEED, {
+      headers: { "user-agent": "trip.zyx.tw" },
+      signal: AbortSignal.timeout(5000),
+    })
     if (!res.ok) throw new Error(`alerts feed ${res.status}`)
     store.byRoute = parseAlerts(new Uint8Array(await res.arrayBuffer()))
   } catch (error) {
@@ -48,7 +57,8 @@ export function parseAlerts(bytes: Uint8Array): Map<string, Alert> {
       const text = translated(fields(alert, 11)[0])
       if (!title && !text) continue
       for (const informed of fields(alert, 5))
-        for (const route of fields(informed, 2)) out.set(utf8(route), { title, text })
+        for (const route of fields(informed, 2))
+          out.set(utf8(route), { title, text })
     }
   }
   return out
@@ -57,11 +67,18 @@ export function parseAlerts(bytes: Uint8Array): Map<string, Alert> {
 /** The Japanese text of a TranslatedString, else the first one. */
 function translated(bytes: Uint8Array | undefined): string {
   if (!bytes) return ""
-  const all = fields(bytes, 1).map((t) => ({ text: utf8(fields(t, 1)[0]), lang: utf8(fields(t, 2)[0]) }))
-  return (all.find((t) => t.lang === "ja") ?? all.find((t) => !t.lang) ?? all[0])?.text ?? ""
+  const all = fields(bytes, 1).map((t) => ({
+    text: utf8(fields(t, 1)[0]),
+    lang: utf8(fields(t, 2)[0]),
+  }))
+  return (
+    (all.find((t) => t.lang === "ja") ?? all.find((t) => !t.lang) ?? all[0])
+      ?.text ?? ""
+  )
 }
 
-const utf8 = (b: Uint8Array | undefined) => (b ? new TextDecoder().decode(b) : "")
+const utf8 = (b: Uint8Array | undefined) =>
+  b ? new TextDecoder().decode(b) : ""
 
 /** The length-delimited fields with one number in a protobuf message. */
 function fields(bytes: Uint8Array, number: number): Uint8Array[] {

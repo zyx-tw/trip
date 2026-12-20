@@ -187,8 +187,12 @@ export function db(): Db {
   const dir = config().data
   mkdirSync(dir, { recursive: true })
   const handle = new DatabaseSync(join(dir, "trip.db"))
-  handle.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;")
-  const version = (handle.prepare("pragma user_version").get() as { user_version: number }).user_version
+  handle.exec(
+    "pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 5000;"
+  )
+  const version = (
+    handle.prepare("pragma user_version").get() as { user_version: number }
+  ).user_version
   for (let step = version; step < STEPS.length; step++) {
     handle.exec("begin")
     try {
@@ -208,5 +212,11 @@ export function db(): Db {
 export function spendToken(jti: string, expiresAt: number) {
   const d = db()
   d.prepare("delete from spent_tokens where expires_at < ?").run(Date.now())
-  return d.prepare("insert or ignore into spent_tokens (jti, expires_at) values (?, ?)").run(jti, expiresAt).changes === 1
+  return (
+    d
+      .prepare(
+        "insert or ignore into spent_tokens (jti, expires_at) values (?, ?)"
+      )
+      .run(jti, expiresAt).changes === 1
+  )
 }

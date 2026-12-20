@@ -2,10 +2,16 @@
 // **bold**, and [text](https://...) links. Dates (M/D) and times (H:MM) are picked out
 // so they can stand out. Nothing else is read as Markdown, so no images or raw HTML.
 
-export type Span = { text: string; bold?: boolean; href?: string; figure?: boolean }
+export type Span = {
+  text: string
+  bold?: boolean
+  href?: string
+  figure?: boolean
+}
 export type Block = { bullet: boolean; spans: Span[] }
 
-const INLINE = /\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(\d{1,2}\/\d{1,2}|\d{1,2}:\d{2})/g
+const INLINE =
+  /\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(\d{1,2}\/\d{1,2}|\d{1,2}:\d{2})/g
 
 /** The note's lines as paragraphs and bullets, each split into styled spans. */
 export function parseNote(note: string): Block[] {

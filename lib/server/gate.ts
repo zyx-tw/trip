@@ -33,7 +33,12 @@ export type GateConfig = {
 }
 
 /** user is the token's subject and name: "owner" for the owner, a random id for anyone else. */
-export type Grant = { sid: string; authTime: number; expiresAt: number; user: { id: string; name: string } }
+export type Grant = {
+  sid: string
+  authTime: number
+  expiresAt: number
+  user: { id: string; name: string }
+}
 
 export class GateError extends Error {
   readonly status: number
@@ -49,8 +54,14 @@ const MAX_BODY = 8192
 
 /** The form body, read up to MAX_BODY bytes, so an anonymous post cannot fill memory. */
 async function readCapped(req: Request) {
-  if (!(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) throw new GateError(415, "type")
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) throw new GateError(413, "size")
+  if (
+    !(req.headers.get("content-type") ?? "").startsWith(
+      "application/x-www-form-urlencoded"
+    )
+  )
+    throw new GateError(415, "type")
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY)
+    throw new GateError(413, "size")
   const chunks: Uint8Array[] = []
   let size = 0
   if (req.body) {
@@ -66,7 +77,8 @@ async function readCapped(req: Request) {
 function readCookie(req: Request, name: string) {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const at = part.indexOf("=")
-    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim()
+    if (at > 0 && part.slice(0, at).trim() === name)
+      return part.slice(at + 1).trim()
   }
   return undefined
 }
@@ -109,11 +121,13 @@ export function createGate(config: GateConfig, fetcher: typeof fetch = fetch) {
   async function callback(req: Request): Promise<Grant> {
     if (req.method !== "POST") throw new GateError(405, "method")
     // auth.zyx.tw's page posts the form, so the browser names it as Origin.
-    if (req.headers.get("origin") !== config.authOrigin) throw new GateError(403, "origin")
+    if (req.headers.get("origin") !== config.authOrigin)
+      throw new GateError(403, "origin")
     const state = readCookie(req, STATE_COOKIE)
     if (!state) throw new GateError(400, "no state")
     const token = new URLSearchParams(await readCapped(req)).get("token")
-    if (typeof token !== "string" || token.length > MAX_TOKEN) throw new GateError(400, "token")
+    if (typeof token !== "string" || token.length > MAX_TOKEN)
+      throw new GateError(400, "token")
     let payload
     try {
       ;({ payload } = await jwtVerify(token, await key, {
@@ -122,17 +136,44 @@ export function createGate(config: GateConfig, fetcher: typeof fetch = fetch) {
         algorithms: ["EdDSA"],
         maxTokenAge: "60s",
         clockTolerance: 5,
-        requiredClaims: ["jti", "exp", "iat", "sub", "sid", "nonce", "auth_time", "sexp"],
+        requiredClaims: [
+          "jti",
+          "exp",
+          "iat",
+          "sub",
+          "sid",
+          "nonce",
+          "auth_time",
+          "sexp",
+        ],
       }))
     } catch {
       throw new GateError(403, "signature")
     }
     if (payload.nonce !== state) throw new GateError(403, "state")
-    if (!spend(String(payload.jti), (payload.exp as number) * 1000 + 10_000)) throw new GateError(403, "replay")
-    const { sid, auth_time, sexp, sub, name } = payload as { sid: unknown; auth_time: unknown; sexp: unknown; sub: unknown; name: unknown }
-    if (typeof sid !== "string" || typeof auth_time !== "number" || typeof sexp !== "number" || typeof sub !== "string") throw new GateError(403, "claims")
+    if (!spend(String(payload.jti), (payload.exp as number) * 1000 + 10_000))
+      throw new GateError(403, "replay")
+    const { sid, auth_time, sexp, sub, name } = payload as {
+      sid: unknown
+      auth_time: unknown
+      sexp: unknown
+      sub: unknown
+      name: unknown
+    }
+    if (
+      typeof sid !== "string" ||
+      typeof auth_time !== "number" ||
+      typeof sexp !== "number" ||
+      typeof sub !== "string"
+    )
+      throw new GateError(403, "claims")
     // Tokens from before users existed carry no name; their subject is the owner.
-    return { sid, authTime: auth_time * 1000, expiresAt: sexp * 1000, user: { id: sub, name: typeof name === "string" ? name : sub } }
+    return {
+      sid,
+      authTime: auth_time * 1000,
+      expiresAt: sexp * 1000,
+      user: { id: sub, name: typeof name === "string" ? name : sub },
+    }
   }
 
   /**
@@ -144,7 +185,10 @@ export function createGate(config: GateConfig, fetcher: typeof fetch = fetch) {
     const last = answers.get(sid)
     if (last && now - last.at < cacheMs) return last.live
     try {
-      const res = await fetcher(`${config.authOrigin}/api/live?sid=${encodeURIComponent(sid)}`, { signal: AbortSignal.timeout(5000) })
+      const res = await fetcher(
+        `${config.authOrigin}/api/live?sid=${encodeURIComponent(sid)}`,
+        { signal: AbortSignal.timeout(5000) }
+      )
       if (!res.ok) throw new Error(String(res.status))
       const live = ((await res.json()) as { live?: unknown }).live === true
       if (answers.size > 1000) answers.clear()

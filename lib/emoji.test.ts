@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 
 import { placeEmoji } from "./emoji"
 
-const food = (name: string, note = "") => placeEmoji({ category: "food", name, nameZh: "", note })
+const food = (name: string, note = "") =>
+  placeEmoji({ category: "food", name, nameZh: "", note })
 
 test("a dish in the name wins, then the first one in the note", () => {
   expect(food("燒肉中山")).toBe("🥩")
@@ -14,6 +15,15 @@ test("a dish in the name wins, then the first one in the note", () => {
 
 test("no dish keeps the category's emoji, and other categories are left alone", () => {
   expect(food("梵", "**營業**：每天 17:00 – 23:00")).toBe("🍜")
-  expect(placeEmoji({ category: "sight", name: "淺草寺", nameZh: "", note: "附近有拉麵" })).toBe("⛩️")
-  expect(placeEmoji({ category: "sweets", name: "x", nameZh: "", note: "招牌布丁" })).toBe("🍮")
+  expect(
+    placeEmoji({
+      category: "sight",
+      name: "淺草寺",
+      nameZh: "",
+      note: "附近有拉麵",
+    })
+  ).toBe("⛩️")
+  expect(
+    placeEmoji({ category: "sweets", name: "x", nameZh: "", note: "招牌布丁" })
+  ).toBe("🍮")
 })
