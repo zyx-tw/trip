@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Noto_Sans_TC } from "next/font/google";
 
 import "./globals.css";
@@ -12,6 +12,9 @@ export const metadata: Metadata = {
   description: "和朋友一起規劃旅行的 iPhone app。",
   icons: "https://www.zyx.tw/favicon.ico",
 };
+
+// Safari tints its bars from theme-color: the page's background.
+export const viewport: Viewport = { themeColor: "#fdfdfc" };
 
 export default function RootLayout({
   children,
