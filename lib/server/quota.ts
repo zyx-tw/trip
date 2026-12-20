@@ -46,4 +46,7 @@ export class LimitError extends Error {
 }
 
 export const tooMany = () =>
-  Response.json({ error: "daily limit reached; try again tomorrow" }, { status: 429 })
+  Response.json(
+    { error: "daily limit reached; try again tomorrow" },
+    { status: 429 }
+  )

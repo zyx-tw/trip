@@ -36,7 +36,10 @@ function changed(tripId: string | null, savedBy: string | null = null) {
   setTimeout(() => {
     // Each person sees the shared plan and their own, so each has their own walks and rides.
     for (const person of members(tripId)) {
-      const trip = getTrip(tripId, { id: person.id, owner: person.id === OWNER_VIEWER.id })
+      const trip = getTrip(tripId, {
+        id: person.id,
+        owner: person.id === OWNER_VIEWER.id,
+      })
       if (trip) tripLegs(trip).catch(() => {})
     }
   }, 0)
@@ -47,7 +50,9 @@ export function tripsOf(userId: string): string[] {
   const rows =
     userId === OWNER_VIEWER.id
       ? db().prepare("select id from trips").all()
-      : db().prepare("select trip_id as id from trip_members where user_id = ?").all(userId)
+      : db()
+          .prepare("select trip_id as id from trip_members where user_id = ?")
+          .all(userId)
   return rows.map((r) => String(r.id))
 }
 
@@ -61,21 +66,36 @@ const toTrip = (r: Row): Trip => ({
   endDate: String(r.end_date),
   note: String(r.note),
   area: String(r.area ?? ""),
-  areaBox: r.area_box ? (JSON.parse(String(r.area_box)) as Trip["areaBox"]) : null,
+  areaBox: r.area_box
+    ? (JSON.parse(String(r.area_box)) as Trip["areaBox"])
+    : null,
 })
 
 /** The country of a trip, or undefined while it does not exist. */
 export function tripCountry(id: unknown): string | undefined {
-  const row = db().prepare("select country from trips where id = ?").get(String(id)) as { country: string } | undefined
+  const row = db()
+    .prepare("select country from trips where id = ?")
+    .get(String(id)) as { country: string } | undefined
   return row?.country
 }
 
 /** An area box as the MCP layer looked it up: 4 finite numbers, south below north, west of east (no box crosses 180°). */
 function box(value: unknown): Trip["areaBox"] {
-  if (!Array.isArray(value) || value.length !== 4 || !value.every((n) => typeof n === "number" && Number.isFinite(n)))
+  if (
+    !Array.isArray(value) ||
+    value.length !== 4 ||
+    !value.every((n) => typeof n === "number" && Number.isFinite(n))
+  )
     throw new InputError("area_box must be [south, west, north, east]")
   const [s, w, n, e] = value as number[]
-  if (s > n || w > e || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e) > 180)
+  if (
+    s > n ||
+    w > e ||
+    Math.abs(s) > 90 ||
+    Math.abs(n) > 90 ||
+    Math.abs(w) > 180 ||
+    Math.abs(e) > 180
+  )
     throw new InputError("area_box must be [south, west, north, east]")
   return [s, w, n, e]
 }
@@ -83,7 +103,12 @@ function box(value: unknown): Trip["areaBox"] {
 /** Everyone who signed in here, by id: the names to show for attendees and members. */
 const names = () =>
   new Map(
-    (db().prepare("select id, name from users").all() as { id: string; name: string }[]).map((u) => [u.id, u.name])
+    (
+      db().prepare("select id, name from users").all() as {
+        id: string
+        name: string
+      }[]
+    ).map((u) => [u.id, u.name])
   )
 
 const toPlace = (r: Row, people = names()): Place => {
@@ -91,7 +116,10 @@ const toPlace = (r: Row, people = names()): Place => {
   return { ...place, emoji: placeEmoji(place) }
 }
 
-const toPlaceRow = (r: Row, people: Map<string, string>): Omit<Place, "emoji"> => ({
+const toPlaceRow = (
+  r: Row,
+  people: Map<string, string>
+): Omit<Place, "emoji"> => ({
   id: String(r.id),
   tripId: r.trip_id == null ? null : String(r.trip_id),
   country: String(r.country),
@@ -112,7 +140,10 @@ const toPlaceRow = (r: Row, people: Map<string, string>): Omit<Place, "emoji"> =
   warning: String(r.warning ?? ""),
   photos: JSON.parse(String(r.photos)) as string[],
   pages: JSON.parse(String(r.pages)) as Place["pages"],
-  attendees: (JSON.parse(String(r.attendees)) as string[]).map((id) => ({ id, name: people.get(id) ?? id })),
+  attendees: (JSON.parse(String(r.attendees)) as string[]).map((id) => ({
+    id,
+    name: people.get(id) ?? id,
+  })),
 })
 
 /** Who goes to a place, as user ids that have signed in here; an empty list means everyone. */
@@ -123,7 +154,9 @@ function attendees(value: unknown, field: string): string | undefined {
   const known = names()
   for (const v of value) {
     if (typeof v !== "string" || !known.has(v))
-      throw new InputError(`${field} holds "${v}", not a user id; list_people shows them`)
+      throw new InputError(
+        `${field} holds "${v}", not a user id; list_people shows them`
+      )
   }
   return JSON.stringify([...new Set(value as string[])])
 }
@@ -161,7 +194,8 @@ function pages(value: unknown, field: string): string | undefined {
 /** One line on why a place may disappoint, with its source; '' clears it. */
 function warning(value: unknown, field: string): string | undefined {
   const line = text(value, field, 200)
-  if (line !== undefined && /[\r\n]/.test(line)) throw new InputError(`${field} must be one line`)
+  if (line !== undefined && /[\r\n]/.test(line))
+    throw new InputError(`${field} must be one line`)
   return line
 }
 
@@ -231,31 +265,43 @@ export function listTrips(who: Viewer): Trip[] {
 }
 
 // Plain objects: rows from node:sqlite have no prototype, which pages cannot pass to the browser.
-const toPerson = (r: Row): Person => ({ id: String(r.id), name: String(r.name) })
+const toPerson = (r: Row): Person => ({
+  id: String(r.id),
+  name: String(r.name),
+})
 
 /** Everyone who has signed in here, the owner first. */
 export function listPeople(): (Person & { via: "auth.zyx.tw" | "apple" })[] {
-  return db()
-    .prepare(
-      "select id, name from users order by id != 'owner', seen_at"
-    )
-    .all()
-    // By id: an Apple sign-up keeps its apple- id after its Apple ID is unlinked.
-    .map((r) => ({ ...toPerson(r), via: String(r.id).startsWith("apple-") ? ("apple" as const) : ("auth.zyx.tw" as const) }))
+  return (
+    db()
+      .prepare("select id, name from users order by id != 'owner', seen_at")
+      .all()
+      // By id: an Apple sign-up keeps its apple- id after its Apple ID is unlinked.
+      .map((r) => ({
+        ...toPerson(r),
+        via: String(r.id).startsWith("apple-")
+          ? ("apple" as const)
+          : ("auth.zyx.tw" as const),
+      }))
+  )
 }
 
 /** Sets who besides the owner may see a trip: user ids from list_people. */
 export function setMembers(tripId: unknown, people: unknown): Person[] {
   const trip = requireTrip(tripId)
   // Missing is a mistake; an empty list is how to clear the members.
-  if (people === undefined) throw new InputError("people is required; [] keeps the trip to the owner")
+  if (people === undefined)
+    throw new InputError("people is required; [] keeps the trip to the owner")
   const ids = JSON.parse(attendees(people, "people") ?? "[]") as string[]
   const d = db()
   d.exec("begin")
   try {
     d.prepare("delete from trip_members where trip_id = ?").run(trip.id)
     for (const id of ids)
-      if (id !== "owner") d.prepare("insert into trip_members (trip_id, user_id) values (?, ?)").run(trip.id, id)
+      if (id !== "owner")
+        d.prepare(
+          "insert into trip_members (trip_id, user_id) values (?, ?)"
+        ).run(trip.id, id)
     d.exec("commit")
   } catch (error) {
     d.exec("rollback")
@@ -290,10 +336,17 @@ export function getTrip(
   const trip = toTrip(row)
   const people = names()
   const planned = db()
-    .prepare("select * from places where trip_id = ? order by day, position, created_at")
+    .prepare(
+      "select * from places where trip_id = ? order by day, position, created_at"
+    )
     .all(id)
     .map((r) => toPlace(r, people))
-    .filter((p) => everything || p.attendees.length === 0 || p.attendees.some((a) => a.id === who.id))
+    .filter(
+      (p) =>
+        everything ||
+        p.attendees.length === 0 ||
+        p.attendees.some((a) => a.id === who.id)
+    )
   const team = members(id)
   // The viewer's own saved places too, also while they are not (or no longer) on the trip.
   const ids = [...new Set([...team.map((m) => m.id), who.id])]
@@ -302,23 +355,31 @@ export function getTrip(
   const rows = (
     trip.areaBox
       ? db()
-        .prepare(
-          `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at, rowid`
-        )
-        .all(...ids, s, n, w, e, who.id, trip.country)
-    : db()
-        .prepare(`select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at, rowid`)
-        .all(...ids, trip.country)
+          .prepare(
+            `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and lat between ? and ? and lng between ? and ? and (user_id = ? or country = ?) order by position, created_at, rowid`
+          )
+          .all(...ids, s, n, w, e, who.id, trip.country)
+      : db()
+          .prepare(
+            `select *, rowid as seq from places where trip_id is null and user_id in (${among}) and country = ? order by position, created_at, rowid`
+          )
+          .all(...ids, trip.country)
   ) as Row[]
   // The agent edits rows: it gets the viewer's own saved rows one by one, as before grouping.
   const saved = everything
-    ? rows.filter((r) => String(r.user_id) === who.id).map((r) => toPlace(r, people))
+    ? rows
+        .filter((r) => String(r.user_id) === who.id)
+        .map((r) => toPlace(r, people))
     : together(rows, who, people)
   return { ...trip, members: team, places: [...planned, ...saved], you: who.id }
 }
 
 /** A name as it compares: width, case and spaces do not count. */
-const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[\s・·\-‐－]/g, "")
+const plain = (name: string) =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s・·\-‐－]/g, "")
 
 /**
  * The same place, saved by 2 people: the same Google or Apple business, or the same name close by.
@@ -332,7 +393,8 @@ export function samePlace(a: Place, b: Place) {
   if (a.applePlaceId && b.applePlaceId) return false
   if (meters(a, b) > 300) return false
   // A name of punctuation only says nothing: it matches no other.
-  const names = (p: Place) => [p.name, p.nameZh].map((x) => plain(x ?? "")).filter(Boolean)
+  const names = (p: Place) =>
+    [p.name, p.nameZh].map((x) => plain(x ?? "")).filter(Boolean)
   return names(a).some((x) => names(b).includes(x))
 }
 
@@ -340,15 +402,26 @@ export function samePlace(a: Place, b: Place) {
  * Saved rows, one per person, grouped into places: each shows the viewer's own row when they saved
  * it, else the first one saved, and lists who saved it in the order they did.
  */
-function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[] {
+function together(
+  rows: Row[],
+  who: Viewer,
+  people: Map<string, string>
+): Place[] {
   // When they saved it: the time, then the row's order for 2 saves in the same millisecond.
-  const groups: { places: Place[]; users: string[]; at: [number, number][] }[] = []
+  const groups: { places: Place[]; users: string[]; at: [number, number][] }[] =
+    []
   for (const row of rows) {
     const place = toPlace(row, people)
     const user = String(row.user_id)
     // A row may match several groups (one by Google id, one by Apple id): they are one place.
-    const matched = groups.filter((g) => g.places.some((p) => samePlace(p, place)))
-    const group = { places: [place], users: [user], at: [[Number(row.created_at), Number(row.seq)]] as [number, number][] }
+    const matched = groups.filter((g) =>
+      g.places.some((p) => samePlace(p, place))
+    )
+    const group = {
+      places: [place],
+      users: [user],
+      at: [[Number(row.created_at), Number(row.seq)]] as [number, number][],
+    }
     // The joined place keeps the spot of the first group it joins, so the list keeps its order.
     const at = matched.length ? groups.indexOf(matched[0]) : groups.length
     for (const g of matched) {
@@ -360,10 +433,15 @@ function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[
     groups.splice(at, 0, group)
   }
   return groups.map((g) => {
-    const order = g.at.map((_, i) => i).sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
+    const order = g.at
+      .map((_, i) => i)
+      .sort((x, y) => g.at[x][0] - g.at[y][0] || g.at[x][1] - g.at[y][1])
     const mine = g.users.indexOf(who.id)
     const shown = g.places[mine >= 0 ? mine : order[0]]
-    const savers = [...new Set(order.map((i) => g.users[i]))].map((id) => ({ id, name: people.get(id) ?? id }))
+    const savers = [...new Set(order.map((i) => g.users[i]))].map((id) => ({
+      id,
+      name: people.get(id) ?? id,
+    }))
     return { ...shown, savers }
   })
 }
@@ -371,10 +449,15 @@ function together(rows: Row[], who: Viewer, people: Map<string, string>): Place[
 export const OWNER_VIEWER: Viewer = { id: "owner", owner: true }
 
 /** A person's saved places anywhere, nearest first when a point is given, else newest first. */
-export function listSaved(who: Viewer, near?: { lat: number; lng: number }): Place[] {
+export function listSaved(
+  who: Viewer,
+  near?: { lat: number; lng: number }
+): Place[] {
   const people = names()
   const places = db()
-    .prepare("select * from places where trip_id is null and user_id = ? order by created_at desc")
+    .prepare(
+      "select * from places where trip_id is null and user_id = ? order by created_at desc"
+    )
     .all(who.id)
     .map((r) => toPlace(r, people))
   if (!near) return places
@@ -419,20 +502,43 @@ export function saveTrip(input: Row): Trip {
         "a new trip needs title, country, and start_date and end_date, or an area"
       )
     if (!startDate !== !endDate)
-      throw new InputError("give both start_date and end_date, or neither for an area trip")
-    if (startDate && area) throw new InputError("a trip has dates or an area, not both")
+      throw new InputError(
+        "give both start_date and end_date, or neither for an area trip"
+      )
+    if (startDate && area)
+      throw new InputError("a trip has dates or an area, not both")
     if (endDate && startDate && endDate < startDate)
       throw new InputError("end_date is before start_date")
     db()
       .prepare(
         "insert into trips (id, title, country, start_date, end_date, note, area, area_box, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
       )
-      .run(id, title, country, startDate ?? "", endDate ?? "", note ?? "", area ?? "", areaBox ? JSON.stringify(areaBox) : null, now, now)
+      .run(
+        id,
+        title,
+        country,
+        startDate ?? "",
+        endDate ?? "",
+        note ?? "",
+        area ?? "",
+        areaBox ? JSON.stringify(areaBox) : null,
+        now,
+        now
+      )
   } else {
     const t = toTrip(existing)
-    if (country && country !== t.country && t.area && area === undefined && !(startDate || endDate))
-      throw new InputError("this trip covers an area: give the area again with the new country, so its box is found there")
-    if ((startDate || endDate) && area) throw new InputError("a trip has dates or an area, not both")
+    if (
+      country &&
+      country !== t.country &&
+      t.area &&
+      area === undefined &&
+      !(startDate || endDate)
+    )
+      throw new InputError(
+        "this trip covers an area: give the area again with the new country, so its box is found there"
+      )
+    if ((startDate || endDate) && area)
+      throw new InputError("a trip has dates or an area, not both")
     // Dates or an area, never both: giving one to a trip that has the other replaces it.
     const toArea = Boolean(area)
     const toDates = Boolean(startDate || endDate)
@@ -446,7 +552,9 @@ export function saveTrip(input: Row): Trip {
       areaBox: toDates ? null : areaBox === undefined ? t.areaBox : areaBox,
     }
     if (!next.startDate !== !next.endDate)
-      throw new InputError("give both start_date and end_date, or neither for an area trip")
+      throw new InputError(
+        "give both start_date and end_date, or neither for an area trip"
+      )
     if (next.endDate < next.startDate)
       throw new InputError("end_date is before start_date")
     if (!next.startDate && !next.area)
@@ -476,7 +584,11 @@ export function saveTrip(input: Row): Trip {
            where trip_id = ? and (day < ? or day > ?) returning user_id`
         )
         .all(now, OWNER_VIEWER.id, id, next.startDate, next.endDate)
-      for (const user of new Set([OWNER_VIEWER.id, ...back.map((r) => String(r.user_id))])) emit(saved(user))
+      for (const user of new Set([
+        OWNER_VIEWER.id,
+        ...back.map((r) => String(r.user_id)),
+      ]))
+        emit(saved(user))
       d.exec("commit")
     } catch (error) {
       d.exec("rollback")
@@ -507,7 +619,10 @@ function renameTrip(id: string, newId: string): Trip {
       "insert into trips (id, title, country, start_date, end_date, note, area, area_box, created_at, updated_at) select ?, title, country, start_date, end_date, note, area, area_box, created_at, ? from trips where id = ?"
     ).run(newId, Date.now(), id)
     d.prepare("update places set trip_id = ? where trip_id = ?").run(newId, id)
-    d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(newId, id)
+    d.prepare("update trip_members set trip_id = ? where trip_id = ?").run(
+      newId,
+      id
+    )
     d.prepare("delete from trips where id = ?").run(id)
     d.exec("commit")
   } catch (error) {
@@ -528,7 +643,9 @@ export function deleteTrip(id: unknown) {
 
 function checkDay(trip: Trip, day: string | null) {
   if (day && !trip.startDate)
-    throw new InputError(`${trip.title} covers an area, not dates: save the place without a trip instead`)
+    throw new InputError(
+      `${trip.title} covers an area, not dates: save the place without a trip instead`
+    )
   if (day && (day < trip.startDate || day > trip.endDate))
     throw new InputError(
       `day ${day} is outside the trip, ${trip.startDate} to ${trip.endDate}`
@@ -548,7 +665,11 @@ function checkUntil(trip: Trip, day: string | null, until: string | null) {
  * saved: it goes to the person's saved places, in the trip's country. With no trip (tripId null)
  * every place is saved and names its own country.
  */
-export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_VIEWER): Place[] {
+export function addPlaces(
+  tripId: unknown,
+  items: unknown,
+  who: Viewer = OWNER_VIEWER
+): Place[] {
   const trip = tripId === null ? null : requireTrip(tripId)
   if (!Array.isArray(items) || items.length === 0 || items.length > 100)
     throw new InputError("places must be a list of 1 to 100 places")
@@ -566,19 +687,30 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
       if (!name || lat === undefined || lng === undefined)
         throw new InputError(`${at} needs name, lat and lng`)
       if (!trip && item.day != null)
-        throw new InputError(`${at}.day needs trip; leave both out to save the place`)
+        throw new InputError(
+          `${at}.day needs trip; leave both out to save the place`
+        )
       if (item.day == null && item.until != null)
         throw new InputError(`${at}.until needs day`)
-      const day = !trip || item.day === null ? null : (date(item.day, `${at}.day`) ?? null)
+      const day =
+        !trip || item.day === null
+          ? null
+          : (date(item.day, `${at}.day`) ?? null)
       if (trip) checkDay(trip, day)
       const until = day ? (date(item.until, `${at}.until`) ?? null) : null
       if (trip) checkUntil(trip, day, until)
-      const country = trip ? trip.country : text(item.country, `${at}.country`, 2)?.toLowerCase()
+      const country = trip
+        ? trip.country
+        : text(item.country, `${at}.country`, 2)?.toLowerCase()
       if (!country || !/^[a-z]{2}$/.test(country))
-        throw new InputError(`${at}.country must be a two-letter country code, for example jp`)
+        throw new InputError(
+          `${at}.country must be a two-letter country code, for example jp`
+        )
       const last = d
         .prepare(
-          day ? "select max(position) as p from places where trip_id = ? and day = ?" : "select max(position) as p from places where trip_id is null and user_id = ? and ? is null"
+          day
+            ? "select max(position) as p from places where trip_id = ? and day = ?"
+            : "select max(position) as p from places where trip_id is null and user_id = ? and ? is null"
         )
         .get(day ? trip!.id : who.id, day) as { p: number | null }
       const position =
@@ -629,12 +761,20 @@ export function addPlaces(tripId: unknown, items: unknown, who: Viewer = OWNER_V
 }
 
 /** A place on a trip, or one `who` saved; another person's saved place answers like a missing one. */
-function requirePlace(id: unknown, who: Viewer): Place & { savedBy: string | null } {
+function requirePlace(
+  id: unknown,
+  who: Viewer
+): Place & { savedBy: string | null } {
   if (typeof id !== "string") throw new InputError("id is required")
   const row = db().prepare("select * from places where id = ?").get(id)
   if (!row || (row.trip_id === null && row.user_id !== who.id))
-    throw new InputError(`no place "${id}"; get_trip and list_saved list the place ids`)
-  return { ...toPlace(row), savedBy: row.user_id === null ? null : String(row.user_id) }
+    throw new InputError(
+      `no place "${id}"; get_trip and list_saved list the place ids`
+    )
+  return {
+    ...toPlace(row),
+    savedBy: row.user_id === null ? null : String(row.user_id),
+  }
 }
 
 /**
@@ -647,7 +787,10 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
   const day = input.day === null ? null : (date(input.day, "day") ?? place.day)
   const trip = day ? requireTrip(place.tripId ?? input.trip) : null
   if (trip) checkDay(trip, day)
-  const until = !day || input.until === null ? null : (date(input.until, "until") ?? place.until)
+  const until =
+    !day || input.until === null
+      ? null
+      : (date(input.until, "until") ?? place.until)
   if (trip) checkUntil(trip, day, until)
   const tripId = trip ? trip.id : null
   const owner = trip ? null : (place.savedBy ?? who.id)
@@ -677,7 +820,9 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
       text(input.apple_place_id, "apple_place_id", 300) ?? place.applePlaceId,
     photos: photos(input.photos, "photos") ?? JSON.stringify(place.photos),
     pages: pages(input.pages, "pages") ?? JSON.stringify(place.pages),
-    attendees: attendees(input.attendees, "attendees") ?? JSON.stringify(place.attendees.map((p) => p.id)),
+    attendees:
+      attendees(input.attendees, "attendees") ??
+      JSON.stringify(place.attendees.map((p) => p.id)),
     warning: warning(input.warning, "warning") ?? place.warning,
   }
   db()
@@ -710,7 +855,9 @@ export function updatePlace(input: Row, who: Viewer = OWNER_VIEWER): Place {
     )
   changed(place.tripId, place.savedBy)
   if (tripId !== place.tripId) changed(tripId, owner)
-  return toPlace(db().prepare("select * from places where id = ?").get(place.id) as Row)
+  return toPlace(
+    db().prepare("select * from places where id = ?").get(place.id) as Row
+  )
 }
 
 export function deletePlaces(ids: unknown, who: Viewer = OWNER_VIEWER) {
@@ -719,7 +866,8 @@ export function deletePlaces(ids: unknown, who: Viewer = OWNER_VIEWER) {
   const places = ids.map((id) => requirePlace(id, who))
   for (const p of places)
     db().prepare("delete from places where id = ?").run(p.id)
-  for (const tripId of new Set(places.map((p) => p.tripId))) changed(tripId, who.id)
+  for (const tripId of new Set(places.map((p) => p.tripId)))
+    changed(tripId, who.id)
   return { deleted: places.map((p) => p.id) }
 }
 
@@ -727,20 +875,30 @@ export function deletePlaces(ids: unknown, who: Viewer = OWNER_VIEWER) {
 function onTrip(tripId: string, who: Viewer) {
   return (
     who.owner ||
-    db().prepare("select 1 from trip_members where trip_id = ? and user_id = ?").get(tripId, who.id) !== undefined
+    db()
+      .prepare("select 1 from trip_members where trip_id = ? and user_id = ?")
+      .get(tripId, who.id) !== undefined
   )
 }
 
 /** The trip, when the person is on it; another trip answers like a missing one. */
 function tripFor(tripId: unknown, who: Viewer): Trip {
-  if (typeof tripId !== "string" || !onTrip(tripId, who)) throw new InputError(`no trip "${typeof tripId === "string" ? tripId : ""}"`)
+  if (typeof tripId !== "string" || !onTrip(tripId, who))
+    throw new InputError(
+      `no trip "${typeof tripId === "string" ? tripId : ""}"`
+    )
   return requireTrip(tripId)
 }
 
 /** A saved place the trip shows this person (theirs or a co-traveler's), by the id the trip gave it. */
 function savedOn(trip: Trip, id: unknown, who: Viewer): Place {
-  const place = getTrip(trip.id, who)!.places.find((p) => !p.tripId && p.id === id)
-  if (!place) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" on this trip`)
+  const place = getTrip(trip.id, who)!.places.find(
+    (p) => !p.tripId && p.id === id
+  )
+  if (!place)
+    throw new InputError(
+      `no saved place "${typeof id === "string" ? id : ""}" on this trip`
+    )
   return place
 }
 
@@ -748,7 +906,15 @@ const COLUMNS =
   "country, position, time, until, name, name_zh, category, lat, lng, address, note, url, google_place_id, apple_place_id, photos, pages, warning"
 
 /** A copy of a place as a new row: planned on a trip for one person, or saved by one person. */
-function copy(from: string, to: { tripId: string | null; userId: string | null; day: string | null; attendees: string }) {
+function copy(
+  from: string,
+  to: {
+    tripId: string | null
+    userId: string | null
+    day: string | null
+    attendees: string
+  }
+) {
   const id = newId()
   const now = Date.now()
   db()
@@ -762,8 +928,16 @@ function copy(from: string, to: { tripId: string | null; userId: string | null; 
 
 /** A planned place that is this person's own (they alone go), on this trip; anything else answers like a missing one. */
 function mine(trip: Trip, id: unknown, who: Viewer): Row {
-  const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id = ?").get(id, trip.id) : undefined
-  if (!row || String(row.attendees) !== JSON.stringify([who.id])) throw new InputError(`no place "${typeof id === "string" ? id : ""}" of yours on this trip`)
+  const row =
+    typeof id === "string"
+      ? db()
+          .prepare("select * from places where id = ? and trip_id = ?")
+          .get(id, trip.id)
+      : undefined
+  if (!row || String(row.attendees) !== JSON.stringify([who.id]))
+    throw new InputError(
+      `no place "${typeof id === "string" ? id : ""}" of yours on this trip`
+    )
   return row as Row
 }
 
@@ -779,39 +953,87 @@ export function planSaved(tripId: unknown, input: Row, who: Viewer): Place {
   checkDay(trip, day)
   const time = clock(input.time, "time") ?? null
   const d = db()
-  const last = d.prepare("select max(position) as p from places where trip_id = ? and day = ?").get(trip.id, day) as { p: number | null }
-  const id = copy(saved.id, { tripId: trip.id, userId: null, day, attendees: JSON.stringify([who.id]) })
-  d.prepare("update places set position = ?, time = ?, until = null where id = ?").run((last.p ?? -1) + 1, time, id)
+  const last = d
+    .prepare(
+      "select max(position) as p from places where trip_id = ? and day = ?"
+    )
+    .get(trip.id, day) as { p: number | null }
+  const id = copy(saved.id, {
+    tripId: trip.id,
+    userId: null,
+    day,
+    attendees: JSON.stringify([who.id]),
+  })
+  d.prepare(
+    "update places set position = ?, time = ?, until = null where id = ?"
+  ).run((last.p ?? -1) + 1, time, id)
   changed(trip.id)
   return toPlace(d.prepare("select * from places where id = ?").get(id) as Row)
 }
 
 /** Moves or times one of this person's own planned places: day, time (null clears it), position. */
-export function changeMine(tripId: unknown, id: unknown, input: Row, who: Viewer): Place {
+export function changeMine(
+  tripId: unknown,
+  id: unknown,
+  input: Row,
+  who: Viewer
+): Place {
   const trip = tripFor(tripId, who)
   const row = mine(trip, id, who)
   const day = input.day === undefined ? String(row.day) : date(input.day, "day")
   if (!day) throw new InputError("day must be a day of the trip")
   checkDay(trip, day)
-  const time = input.time === undefined ? (row.time == null ? null : String(row.time)) : (clock(input.time, "time") ?? null)
-  if (input.position !== undefined && !(Number.isSafeInteger(input.position) && Number(input.position) >= 0))
+  const time =
+    input.time === undefined
+      ? row.time == null
+        ? null
+        : String(row.time)
+      : (clock(input.time, "time") ?? null)
+  if (
+    input.position !== undefined &&
+    !(Number.isSafeInteger(input.position) && Number(input.position) >= 0)
+  )
     throw new InputError("position must be a whole number, 0 or more")
-  const position = input.position === undefined ? Number(row.position) : Number(input.position)
+  const position =
+    input.position === undefined ? Number(row.position) : Number(input.position)
   // A stay keeps its nights: check-out moves with check-in.
-  const shift = (d: string, by: number) => new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10)
-  const nights = row.until == null ? null : (Date.parse(`${row.until}T00:00:00Z`) - Date.parse(`${row.day}T00:00:00Z`)) / 86_400_000
-  const until = nights == null ? null : day === String(row.day) ? String(row.until) : shift(day, nights)
+  const shift = (d: string, by: number) =>
+    new Date(Date.parse(`${d}T00:00:00Z`) + by * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+  const nights =
+    row.until == null
+      ? null
+      : (Date.parse(`${row.until}T00:00:00Z`) -
+          Date.parse(`${row.day}T00:00:00Z`)) /
+        86_400_000
+  const until =
+    nights == null
+      ? null
+      : day === String(row.day)
+        ? String(row.until)
+        : shift(day, nights)
   if (until && day !== String(row.day)) checkDay(trip, until)
-  db().prepare("update places set day = ?, until = ?, time = ?, position = ?, updated_at = ? where id = ?").run(day, until, time, position, Date.now(), row.id as string)
+  db()
+    .prepare(
+      "update places set day = ?, until = ?, time = ?, position = ?, updated_at = ? where id = ?"
+    )
+    .run(day, until, time, position, Date.now(), row.id as string)
   changed(trip.id)
-  return toPlace(db().prepare("select * from places where id = ?").get(row.id as string) as Row)
+  return toPlace(
+    db()
+      .prepare("select * from places where id = ?")
+      .get(row.id as string) as Row
+  )
 }
 
 /** Takes one of this person's own planned places off the trip. */
 export function dropMine(tripId: unknown, id: unknown, who: Viewer) {
   const trip = tripFor(tripId, who)
   const row = mine(trip, id, who)
-  db().prepare("delete from places where id = ?").run(row.id as string)
+  db()
+    .prepare("delete from places where id = ?")
+    .run(row.id as string)
   changed(trip.id)
   return { deleted: [String(row.id)] }
 }
@@ -822,20 +1044,39 @@ export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
   const shown = getTrip(trip.id, who)!.places.filter((p) => !p.tripId)
   if (!shown.some((p) => p.id === id)) {
     // A retry: the trip now shows the person's own copy instead of the co-traveler's row they named.
-    const row = typeof id === "string" ? db().prepare("select * from places where id = ? and trip_id is null").get(id) : undefined
+    const row =
+      typeof id === "string"
+        ? db()
+            .prepare("select * from places where id = ? and trip_id is null")
+            .get(id)
+        : undefined
     const team = members(trip.id).map((m) => m.id)
     const [s, w, n, e] = trip.areaBox ?? [0, 0, 0, 0]
     const inside = (r: Row) =>
       String(r.country) === trip.country &&
-      (!trip.areaBox || (Number(r.lat) >= s && Number(r.lat) <= n && Number(r.lng) >= w && Number(r.lng) <= e))
-    const mine = row && team.includes(String(row.user_id)) && inside(row as Row)
-      ? shown.find((p) => p.savers?.some((s) => s.id === who.id) && samePlace(p, toPlace(row as Row)))
-      : undefined
+      (!trip.areaBox ||
+        (Number(r.lat) >= s &&
+          Number(r.lat) <= n &&
+          Number(r.lng) >= w &&
+          Number(r.lng) <= e))
+    const mine =
+      row && team.includes(String(row.user_id)) && inside(row as Row)
+        ? shown.find(
+            (p) =>
+              p.savers?.some((s) => s.id === who.id) &&
+              samePlace(p, toPlace(row as Row))
+          )
+        : undefined
     if (mine) return mine
   }
   const saved = savedOn(trip, id, who)
   if (saved.savers?.some((s) => s.id === who.id)) return saved
-  const own = copy(saved.id, { tripId: null, userId: who.id, day: null, attendees: "[]" })
+  const own = copy(saved.id, {
+    tripId: null,
+    userId: who.id,
+    day: null,
+    attendees: "[]",
+  })
   changed(null, who.id)
   // The trip now shows the person's own copy for the place.
   return savedOn(trip, own, who)
@@ -843,8 +1084,18 @@ export function saveToo(tripId: unknown, id: unknown, who: Viewer): Place {
 
 /** Takes a place off this person's saved places; co-travelers who saved it keep theirs. */
 export function unsave(id: unknown, who: Viewer) {
-  const row = typeof id === "string" ? db().prepare("select id from places where id = ? and trip_id is null and user_id = ?").get(id, who.id) : undefined
-  if (!row) throw new InputError(`no saved place "${typeof id === "string" ? id : ""}" of yours`)
+  const row =
+    typeof id === "string"
+      ? db()
+          .prepare(
+            "select id from places where id = ? and trip_id is null and user_id = ?"
+          )
+          .get(id, who.id)
+      : undefined
+  if (!row)
+    throw new InputError(
+      `no saved place "${typeof id === "string" ? id : ""}" of yours`
+    )
   db().prepare("delete from places where id = ?").run(String(row.id))
   changed(null, who.id)
   return { deleted: [String(row.id)] }
@@ -857,7 +1108,8 @@ export function unsave(id: unknown, who: Viewer) {
  * makes accounts (guideline 5.1.1(v)).
  */
 export function deletePerson(userId: string) {
-  if (userId === OWNER_VIEWER.id) throw new InputError("the owner cannot be deleted")
+  if (userId === OWNER_VIEWER.id)
+    throw new InputError("the owner cannot be deleted")
   const d = db()
   const touched = new Set(tripsOf(userId))
   const alone = JSON.stringify([userId])
@@ -865,26 +1117,53 @@ export function deletePerson(userId: string) {
   try {
     d.prepare("delete from places where user_id = ?").run(userId)
     // A planned place only they go to. A saved place is someone else's even when it names only them.
-    for (const r of d.prepare("select trip_id from places where trip_id is not null and attendees = ?").all(alone))
+    for (const r of d
+      .prepare(
+        "select trip_id from places where trip_id is not null and attendees = ?"
+      )
+      .all(alone))
       touched.add(String(r.trip_id))
-    d.prepare("delete from places where trip_id is not null and attendees = ?").run(alone)
+    d.prepare(
+      "delete from places where trip_id is not null and attendees = ?"
+    ).run(alone)
     const named = d
-      .prepare("select id, trip_id, attendees from places where attendees like ?")
-      .all(`%${JSON.stringify(userId)}%`) as { id: string; trip_id: string | null; attendees: string }[]
+      .prepare(
+        "select id, trip_id, attendees from places where attendees like ?"
+      )
+      .all(`%${JSON.stringify(userId)}%`) as {
+      id: string
+      trip_id: string | null
+      attendees: string
+    }[]
     for (const row of named) {
-      const rest = (JSON.parse(row.attendees) as string[]).filter((id) => id !== userId)
+      const rest = (JSON.parse(row.attendees) as string[]).filter(
+        (id) => id !== userId
+      )
       if (rest.length === JSON.parse(row.attendees).length) continue
       // A planned place left here still has others on it; only a saved place can end up with [].
-      d.prepare("update places set attendees = ? where id = ?").run(JSON.stringify(rest), row.id)
+      d.prepare("update places set attendees = ? where id = ?").run(
+        JSON.stringify(rest),
+        row.id
+      )
       if (row.trip_id) touched.add(row.trip_id)
     }
     // Their Apple ID may not sign up again for a day: deleting cannot reset the daily caps.
-    for (const r of d.prepare("select sub from apple_ids where user_id = ?").all(userId))
-      d.prepare("insert or replace into deleted_apple_ids (sub_hash, deleted_at) values (?, ?)").run(
+    for (const r of d
+      .prepare("select sub from apple_ids where user_id = ?")
+      .all(userId))
+      d.prepare(
+        "insert or replace into deleted_apple_ids (sub_hash, deleted_at) values (?, ?)"
+      ).run(
         createHash("sha256").update(String(r.sub)).digest("hex"),
         Date.now()
       )
-    for (const table of ["shares", "trip_members", "logins", "app_logins", "apple_ids"])
+    for (const table of [
+      "shares",
+      "trip_members",
+      "logins",
+      "app_logins",
+      "apple_ids",
+    ])
       d.prepare(`delete from ${table} where user_id = ?`).run(userId)
     d.prepare("delete from users where id = ?").run(userId)
     d.exec("commit")

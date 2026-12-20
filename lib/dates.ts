@@ -17,7 +17,11 @@ export function formatRange(start: string, end: string) {
 /** Every day from start to end, inclusive. */
 export function daysOf(start: string, end: string) {
   const out: string[] = []
-  for (let t = Date.parse(`${start}T00:00:00Z`); t <= Date.parse(`${end}T00:00:00Z`); t += 86_400_000) {
+  for (
+    let t = Date.parse(`${start}T00:00:00Z`);
+    t <= Date.parse(`${end}T00:00:00Z`);
+    t += 86_400_000
+  ) {
     out.push(new Date(t).toISOString().slice(0, 10))
   }
   return out

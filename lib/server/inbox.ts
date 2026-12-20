@@ -9,7 +9,15 @@ import { db } from "./db"
 import { emit, saved } from "./events"
 import { DAILY, LimitError, allow } from "./quota"
 import { MAX_MAP_PLACES, type MapPlace, mapLinks, readMapLink } from "./gmaps"
-import { type Details, type Found, detailLines, findPlace, isAddress, placeDetails, readPost } from "./lookup"
+import {
+  type Details,
+  type Found,
+  detailLines,
+  findPlace,
+  isAddress,
+  placeDetails,
+  readPost,
+} from "./lookup"
 import { WIDTHS, photo } from "./photos"
 import { meters } from "./routing"
 import { InputError, addPlaces, getTrip, listSaved, listTrips } from "./trips"
@@ -185,7 +193,9 @@ export function addShare(
   // restart forgets nothing.
   if (!who.owner) {
     const today = d
-      .prepare("select count(*) as n from shares where user_id = ? and created_at > ?")
+      .prepare(
+        "select count(*) as n from shares where user_id = ? and created_at > ?"
+      )
       .get(who.id, Date.now() - 86_400_000) as { n: number }
     if (today.n >= DAILY.share) throw new LimitError()
   }
@@ -280,7 +290,10 @@ function unlink(note: string): string {
 function known(who: Viewer): Place[] {
   if (!who.owner) return listSaved(who)
   const planned = listTrips(who).flatMap(
-    (t) => getTrip(t.id, who, { everything: true })?.places.filter((p) => p.tripId) ?? []
+    (t) =>
+      getTrip(t.id, who, { everything: true })?.places.filter(
+        (p) => p.tripId
+      ) ?? []
   )
   return [...listSaved(who), ...planned]
 }
@@ -299,16 +312,25 @@ const PAGE_LABEL: [RegExp, string][] = [
 ]
 
 /** The model's pick of the places in a post, with its usage. */
-export async function pickPlaces(ai: Anthropic, body: string, model = "claude-opus-5-5") {
+export async function pickPlaces(
+  ai: Anthropic,
+  body: string,
+  model = "claude-opus-5-5"
+) {
   const res = await ai.beta.messages.parse({
     model,
     max_tokens: 8000,
     ...(model.startsWith("claude-haiku")
       ? {}
-      : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+      : {
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default" as const,
+        }),
     output_config: { effort: "low", format: betaZodOutputFormat(Picked) },
     // Only the instructions repeat between shares; each post differs, so caching it would only cost.
-    system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+    system: [
+      { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
+    ],
     messages: [{ role: "user", content: `<post>\n${body}\n</post>` }],
   })
   if (res.stop_reason === "refusal")
@@ -337,7 +359,9 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       try {
         const post = await readPost(share.url)
         page = { label, url: post.url }
-        pictures = post.images.filter((u) => u.startsWith("https://")).slice(0, MAX_PHOTOS)
+        pictures = post.images
+          .filter((u) => u.startsWith("https://"))
+          .slice(0, MAX_PHOTOS)
         parts.push(
           post.author ? `Author: ${post.author}` : "",
           post.text,
@@ -363,10 +387,14 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       if (pins.size >= MAX_MAP_PLACES) break
       const tag = `m${pins.size + 1}`
       pins.set(tag, pin)
-      lines.push(`- [${tag}] ${pin.name}${pin.address ? `, ${pin.address}` : ""}${pin.note ? ` (note: ${pin.note})` : ""}`)
+      lines.push(
+        `- [${tag}] ${pin.name}${pin.address ? `, ${pin.address}` : ""}${pin.note ? ` (note: ${pin.note})` : ""}`
+      )
     }
     if (lines.length)
-      lists.push(`Google Maps ${found.places.length > 1 ? "list" : "place"} linked in the post${found.title ? `, "${found.title}"` : ""}:\n${lines.join("\n")}`)
+      lists.push(
+        `Google Maps ${found.places.length > 1 ? "list" : "place"} linked in the post${found.title ? `, "${found.title}"` : ""}:\n${lines.join("\n")}`
+      )
   }
   const body = [text, ...lists].filter(Boolean).join("\n\n")
   if (!body) throw new InputError("the post has no text to read")
@@ -384,7 +412,9 @@ async function read(id: string, ids: string[]): Promise<string[]> {
   // someone other than the owner at most GUEST_PLACES places.
   const wanted = sharer.owner ? picked : picked.slice(0, GUEST_PLACES)
   if (wanted.length < picked.length)
-    skipped.push(`${picked.length - wanted.length} more places: at most ${GUEST_PLACES} a post`)
+    skipped.push(
+      `${picked.length - wanted.length} more places: at most ${GUEST_PLACES} a post`
+    )
   for (const p of wanted) {
     if (!allow(sharer, "places")) {
       skipped.push(`${p.name}: daily lookup limit reached`)
@@ -396,7 +426,9 @@ async function read(id: string, ids: string[]): Promise<string[]> {
       continue
     }
     const pin = pins.get(p.from_map.replace(/[[\]]/g, "").trim())
-    const found = pin ? await locateAt(p.name, pin, code) : await locate(p.name, p.address, p.area, code)
+    const found = pin
+      ? await locateAt(p.name, pin, code)
+      : await locate(p.name, p.address, p.area, code)
     if (!found) {
       skipped.push(`${p.name}: not found on the map`)
       continue
@@ -417,8 +449,8 @@ async function read(id: string, ids: string[]): Promise<string[]> {
     // The business itself from Google: its own photos, site, hours and rating. The post's pictures stand in without it.
     const details: Details | null =
       found.google_place_id && allow(sharer, "place")
-      ? await placeDetails(found.google_place_id).catch(() => null)
-      : null
+        ? await placeDetails(found.google_place_id).catch(() => null)
+        : null
     const photos = details?.photos.length ? details.photos : pictures
     kept.push(...photos)
     let place
@@ -427,25 +459,25 @@ async function read(id: string, ids: string[]): Promise<string[]> {
         null,
         [
           {
-          country: code,
-          name: p.name.slice(0, 200),
-          name_zh: p.name_zh === p.name ? "" : p.name_zh.slice(0, 200),
-          category: p.category,
-          lat: found.lat,
-          lng: found.lng,
-          address: (
-            p.address || (found.sources.includes("gsi") ? "" : found.address)
-          ).slice(0, 500),
-          // The post is someone else's words: keep its text, not its links.
-          note: [unlink(p.note), ...(details ? detailLines(details) : [])]
-            .filter(Boolean)
-            .join("\n")
-            .slice(0, 2000),
-          url: details?.website ?? "",
-          google_place_id: found.google_place_id ?? "",
-          apple_place_id: found.apple_place_id ?? "",
-          pages: page ? [page] : [],
-          photos,
+            country: code,
+            name: p.name.slice(0, 200),
+            name_zh: p.name_zh === p.name ? "" : p.name_zh.slice(0, 200),
+            category: p.category,
+            lat: found.lat,
+            lng: found.lng,
+            address: (
+              p.address || (found.sources.includes("gsi") ? "" : found.address)
+            ).slice(0, 500),
+            // The post is someone else's words: keep its text, not its links.
+            note: [unlink(p.note), ...(details ? detailLines(details) : [])]
+              .filter(Boolean)
+              .join("\n")
+              .slice(0, 2000),
+            url: details?.website ?? "",
+            google_place_id: found.google_place_id ?? "",
+            apple_place_id: found.apple_place_id ?? "",
+            pages: page ? [page] : [],
+            photos,
           },
         ],
         who
@@ -466,14 +498,24 @@ async function read(id: string, ids: string[]): Promise<string[]> {
 }
 
 /** A place from a linked map: the business near its pin, else the pin itself. */
-async function locateAt(name: string, pin: MapPlace, countryCode: string): Promise<Found> {
+async function locateAt(
+  name: string,
+  pin: MapPlace,
+  countryCode: string
+): Promise<Found> {
   // The map's own name first: the model may have rewritten it in the country's language.
   for (const query of new Set([pin.name, name])) {
     const { places } = await findPlace(query.slice(0, 200), countryCode, pin)
     const hit = places.find((f) => meters(f, pin) <= 300)
     if (hit) return hit
   }
-  return { name: pin.name, address: pin.address, lat: pin.lat, lng: pin.lng, sources: [] }
+  return {
+    name: pin.name,
+    address: pin.address,
+    lat: pin.lat,
+    lng: pin.lng,
+    sources: [],
+  }
 }
 
 /**
@@ -494,7 +536,10 @@ async function locate(
       : undefined
   if (!at && area) {
     // The name alone finds the most famous business of that name; the area finds the one the post means.
-    const { places } = await findPlace(`${name} ${area}`.slice(0, 200), countryCode)
+    const { places } = await findPlace(
+      `${name} ${area}`.slice(0, 200),
+      countryCode
+    )
     if (places[0]) return places[0]
   }
   const { places } = await findPlace(name, countryCode, at)

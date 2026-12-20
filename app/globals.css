@@ -86,7 +86,11 @@
   --ring: oklch(0.24 0.012 60);
   --radius: 0.875rem;
   --bezel: 0px;
-  --gutter: 0.75rem;
+  --gutter: 1.25rem;
+  --row: 1rem;
+  --lead: 1.5rem;
+  --block: 6rem;
+  --text-leading: 1.75rem;
   --data-low: oklch(0.72 0.15 150);
   --data-mid: oklch(0.78 0.15 80);
   --data-high: oklch(0.68 0.19 25);
@@ -116,6 +120,27 @@
 
 @utility corner-right {
   right: calc(var(--bezel) + var(--gutter));
+}
+
+/* The frame standard (ui.zyx.tw layout): the gutter and the text rhythm grow
+   from lg up; the band under the top corners is the gutter, a line and the
+   gutter again. */
+@media (width >= 64rem) {
+  :root {
+    --gutter: 2rem;
+    --row: 1.25rem;
+    --lead: 2rem;
+    --block: 8rem;
+    --text-leading: 1.875rem;
+  }
+}
+
+@utility h-corner-band {
+  height: calc(var(--bezel) + 2 * var(--gutter) + 1.5rem);
+}
+
+@utility scroll-pt-corner-band {
+  scroll-padding-top: calc(var(--bezel) + 2 * var(--gutter) + 1.5rem);
 }
 
 [data-slot="frame-edges"] {

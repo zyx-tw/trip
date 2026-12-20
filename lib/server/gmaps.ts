@@ -25,7 +25,10 @@ const LINK =
   /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.|maps\.)?google\.[a-z.]{2,6}\/maps)[^\s"'<>)\]」）]*/g
 /** Every hop of a share link must stay on Google. */
 const HOST = /^(maps\.app\.goo\.gl|goo\.gl|(www\.|maps\.)?google\.[a-z.]{2,6})$/
-const LIST_ID = [/\/placelists\/list\/([A-Za-z0-9_-]{16,})/, /!2s([A-Za-z0-9_-]{16,})/]
+const LIST_ID = [
+  /\/placelists\/list\/([A-Za-z0-9_-]{16,})/,
+  /!2s([A-Za-z0-9_-]{16,})/,
+]
 
 /** The Google Maps links in a text, first ones first, at most a few. */
 export function mapLinks(text: string): string[] {
@@ -40,10 +43,13 @@ const at = (node: unknown, ...path: number[]): unknown => {
   return node
 }
 const str = (v: unknown) => (typeof v === "string" ? v : "")
-const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null)
+const num = (v: unknown) =>
+  typeof v === "number" && Number.isFinite(v) ? v : null
 
 /** The list in a getlist answer; null when it holds none. */
-export function parseList(raw: string): { title: string; places: MapPlace[] } | null {
+export function parseList(
+  raw: string
+): { title: string; places: MapPlace[] } | null {
   const start = raw.indexOf("[")
   if (start < 0) return null
   let json: unknown
@@ -61,7 +67,13 @@ export function parseList(raw: string): { title: string; places: MapPlace[] } | 
     const lng = num(at(e, 1, 5, 3))
     const name = str(at(e, 2)).trim()
     if (lat === null || lng === null || !name) continue
-    places.push({ name, address: str(at(e, 1, 4)), lat, lng, note: str(at(e, 3)) })
+    places.push({
+      name,
+      address: str(at(e, 1, 4)),
+      lat,
+      lng,
+      note: str(at(e, 3)),
+    })
   }
   return { title: str(at(list, 4)), places: places.slice(0, MAX_MAP_PLACES) }
 }
@@ -71,7 +83,9 @@ export function placeOf(url: URL): MapPlace | null {
   const name = url.pathname.match(/\/maps\/place\/([^/]+)/)?.[1]
   if (!name) return null
   const full = url.pathname + url.search
-  const pin = full.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ?? full.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+  const pin =
+    full.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ??
+    full.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
   if (!pin) return null
   return {
     name: decodeURIComponent(name.replace(/\+/g, " ")),
@@ -89,7 +103,10 @@ async function resolve(raw: string, get: typeof fetch): Promise<URL | null> {
     if (!HOST.test(url.hostname)) return null
     if (url.pathname.startsWith("/maps")) return url
     // The default agent: the short link redirects only clients that are not browsers.
-    const res = await get(url, { redirect: "manual", signal: AbortSignal.timeout(10_000) })
+    const res = await get(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    })
     const next = res.headers.get("location")
     if (res.status < 300 || res.status >= 400 || !next) return null
     url = new URL(next, url)
@@ -98,7 +115,10 @@ async function resolve(raw: string, get: typeof fetch): Promise<URL | null> {
 }
 
 /** The places behind a Google Maps link; null when it is neither a shared list nor a place. */
-export async function readMapLink(raw: string, get: typeof fetch = fetch): Promise<MapLink | null> {
+export async function readMapLink(
+  raw: string,
+  get: typeof fetch = fetch
+): Promise<MapLink | null> {
   const url = await resolve(raw, get)
   if (!url) return null
   const full = url.pathname + url.search

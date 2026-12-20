@@ -89,17 +89,17 @@ test("a share that a restart cut off reads again, once at a time, and gives up a
 
 test("one person sends at most 30 shares an hour", () => {
   for (let i = 0; i < 30; i++) addShare(mika, { text: `place ${i}` })
-  expect(() => addShare(mika, { text: "one more" })).toThrow(
-    "at most 30"
-  )
-  expect(() =>
-    addShare(owner, { text: "owner still can" })
-  ).not.toThrow()
+  expect(() => addShare(mika, { text: "one more" })).toThrow("at most 30")
+  expect(() => addShare(owner, { text: "owner still can" })).not.toThrow()
 })
 
 test("someone other than the owner sends at most 30 shares a day, counted from the table", async () => {
   const { LimitError } = await import("./quota")
-  db().prepare("insert or ignore into users (id, name, seen_at) values ('daily', 'Daily', 0)").run()
+  db()
+    .prepare(
+      "insert or ignore into users (id, name, seen_at) values ('daily', 'Daily', 0)"
+    )
+    .run()
   const daily = { id: "daily", owner: false }
   const twoHoursAgo = Date.now() - 2 * 3_600_000
   const put = db().prepare(
@@ -115,39 +115,79 @@ test("each person sees only their own inbox", () => {
 })
 
 test("saved places belong to one person, worldwide, and show in trips of their country", () => {
-  const [tokyo] = trips.addPlaces(null, [{ name: "矢口書店", lat: 35.696, lng: 139.757, country: "jp" }], owner)
-  const [taipei] = trips.addPlaces(null, [{ name: "鼎泰豐", lat: 25.033, lng: 121.53, country: "tw" }], owner)
-  const [hers] = trips.addPlaces(null, [{ name: "Mika's", lat: 35.7, lng: 139.7, country: "jp" }], mika)
+  const [tokyo] = trips.addPlaces(
+    null,
+    [{ name: "矢口書店", lat: 35.696, lng: 139.757, country: "jp" }],
+    owner
+  )
+  const [taipei] = trips.addPlaces(
+    null,
+    [{ name: "鼎泰豐", lat: 25.033, lng: 121.53, country: "tw" }],
+    owner
+  )
+  const [hers] = trips.addPlaces(
+    null,
+    [{ name: "Mika's", lat: 35.7, lng: 139.7, country: "jp" }],
+    mika
+  )
   expect(tokyo).toMatchObject({ tripId: null, day: null, country: "jp" })
-  expect(() => trips.addPlaces(null, [{ name: "x", lat: 1, lng: 1 }], owner)).toThrow("country")
+  expect(() =>
+    trips.addPlaces(null, [{ name: "x", lat: 1, lng: 1 }], owner)
+  ).toThrow("country")
 
   const mine = trips.getTrip("tokyo", owner)!.places.map((p) => p.id)
   expect(mine).toContain(tokyo.id)
   expect(mine).not.toContain(taipei.id)
   expect(mine).not.toContain(hers.id)
   // Mika is not on the trip: her saved places are hers, and the trip shows them only to her.
-  expect(trips.getTrip("tokyo", mika)!.places.map((p) => p.id)).toContain(hers.id)
+  expect(trips.getTrip("tokyo", mika)!.places.map((p) => p.id)).toContain(
+    hers.id
+  )
 
-  const near = trips.listSaved(owner, { lat: 25.04, lng: 121.5 }).map((p) => p.id)
+  const near = trips
+    .listSaved(owner, { lat: 25.04, lng: 121.5 })
+    .map((p) => p.id)
   expect(near.indexOf(taipei.id)).toBeLessThan(near.indexOf(tokyo.id))
 })
 
 test("a saved place moves into a trip with a day, and back out with day null", () => {
-  const [p] = trips.addPlaces(null, [{ name: "神保町", lat: 35.695, lng: 139.758, country: "jp" }], owner)
-  const planned = trips.updatePlace({ id: p.id, trip: "tokyo", day: "2027-01-05" })
+  const [p] = trips.addPlaces(
+    null,
+    [{ name: "神保町", lat: 35.695, lng: 139.758, country: "jp" }],
+    owner
+  )
+  const planned = trips.updatePlace({
+    id: p.id,
+    trip: "tokyo",
+    day: "2027-01-05",
+  })
   expect(planned).toMatchObject({ tripId: "tokyo", day: "2027-01-05" })
   expect(trips.listSaved(owner).map((q) => q.id)).not.toContain(p.id)
   const back = trips.updatePlace({ id: p.id, day: null })
   expect(back).toMatchObject({ tripId: null, day: null, country: "jp" })
   expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
-  expect(() => trips.updatePlace({ id: p.id, day: "2027-01-05" })).toThrow("trip")
+  expect(() => trips.updatePlace({ id: p.id, day: "2027-01-05" })).toThrow(
+    "trip"
+  )
 })
 
 test("shortening a trip sends places on lost days back to the owner's saved places", () => {
-  trips.saveTrip({ id: "short", title: "短", country: "jp", start_date: "2027-03-01", end_date: "2027-03-05" })
-  const [p] = trips.addPlaces("short", [{ name: "淺草寺", day: "2027-03-05", lat: 35.714, lng: 139.796 }])
+  trips.saveTrip({
+    id: "short",
+    title: "短",
+    country: "jp",
+    start_date: "2027-03-01",
+    end_date: "2027-03-05",
+  })
+  const [p] = trips.addPlaces("short", [
+    { name: "淺草寺", day: "2027-03-05", lat: 35.714, lng: 139.796 },
+  ])
   trips.saveTrip({ id: "short", end_date: "2027-03-03" })
-  expect(trips.listSaved(owner).find((q) => q.id === p.id)).toMatchObject({ tripId: null, day: null, country: "jp" })
+  expect(trips.listSaved(owner).find((q) => q.id === p.id)).toMatchObject({
+    tripId: null,
+    day: null,
+    country: "jp",
+  })
   trips.deleteTrip("short")
   expect(trips.listSaved(owner).map((q) => q.id)).toContain(p.id)
 })
@@ -155,15 +195,43 @@ test("shortening a trip sends places on lost days back to the owner's saved plac
 test("another person's saved place answers like a missing one", async () => {
   const { visibleTo } = await import("./photos")
   const url = "https://example.com/mika-only.jpg"
-  const [hers] = trips.addPlaces(null, [{ name: "Mika's café", lat: 35.7, lng: 139.7, country: "jp", photos: [url] }], mika)
-  expect(() => trips.updatePlace({ id: hers.id, note: "x" })).toThrow("no place")
+  const [hers] = trips.addPlaces(
+    null,
+    [
+      {
+        name: "Mika's café",
+        lat: 35.7,
+        lng: 139.7,
+        country: "jp",
+        photos: [url],
+      },
+    ],
+    mika
+  )
+  expect(() => trips.updatePlace({ id: hers.id, note: "x" })).toThrow(
+    "no place"
+  )
   expect(() => trips.deletePlaces([hers.id])).toThrow("no place")
   expect(visibleTo(url, owner)).toBe(false)
   expect(visibleTo(url, mika)).toBe(true)
-  expect(trips.updatePlace({ id: hers.id, note: "mine" }, mika).note).toBe("mine")
+  expect(trips.updatePlace({ id: hers.id, note: "mine" }, mika).note).toBe(
+    "mine"
+  )
 })
 
 test("a saved place takes no dates", () => {
-  expect(() => trips.addPlaces(null, [{ name: "x", lat: 1, lng: 1, country: "jp", day: "2027-01-05" }], owner)).toThrow("needs trip")
-  expect(() => trips.addPlaces("tokyo", [{ name: "x", lat: 1, lng: 1, until: "2027-01-06" }], owner)).toThrow("until needs day")
+  expect(() =>
+    trips.addPlaces(
+      null,
+      [{ name: "x", lat: 1, lng: 1, country: "jp", day: "2027-01-05" }],
+      owner
+    )
+  ).toThrow("needs trip")
+  expect(() =>
+    trips.addPlaces(
+      "tokyo",
+      [{ name: "x", lat: 1, lng: 1, until: "2027-01-06" }],
+      owner
+    )
+  ).toThrow("until needs day")
 })

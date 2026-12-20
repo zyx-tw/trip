@@ -64,10 +64,17 @@ function dishIn(text: string, rules: [RegExp, string][]): string | null {
 }
 
 /** A place's emoji: its dish when the name or the note's opening names one, else its category's. */
-export function placeEmoji(p: { category: Category; name: string; nameZh: string; note: string }): string {
+export function placeEmoji(p: {
+  category: Category
+  name: string
+  nameZh: string
+  note: string
+}): string {
   const rules = DISHES[p.category]
   if (rules) {
-    const found = dishIn(`${p.nameZh} ${p.name}`, rules) ?? dishIn(p.note.slice(0, NOTE_HEAD), rules)
+    const found =
+      dishIn(`${p.nameZh} ${p.name}`, rules) ??
+      dishIn(p.note.slice(0, NOTE_HEAD), rules)
     if (found) return found
   }
   return CATEGORY_EMOJI[p.category]

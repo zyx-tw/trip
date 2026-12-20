@@ -7,5 +7,6 @@ test("a person stops at the daily cap; the owner never does", () => {
   expect(allow(who, "share")).toBe(false)
   expect(allow({ id: "q-other", owner: false }, "share")).toBe(true)
   const owner = { id: "owner", owner: true }
-  for (let i = 0; i < DAILY.share + 5; i++) expect(allow(owner, "share")).toBe(true)
+  for (let i = 0; i < DAILY.share + 5; i++)
+    expect(allow(owner, "share")).toBe(true)
 })
