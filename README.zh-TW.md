@@ -48,6 +48,8 @@ agent 透過 `/mcp` 的 MCP 編輯旅程，使用 bearer token `TRIP_TOKEN`：
 | 交通 | `plan_route`、`find_stations`、`station_departures` |
 | 貼文 | `read_post`、`share_post`、`list_shares` |
 
+`delete_trip`、`delete_places` 與 `set_trip_members` 第一次呼叫不會改任何東西：它回覆會發生什麼，以及要送的 `confirm`。端點同時支援 MCP 2026-07-28 與 2025 的 `initialize`，並拒絕工具沒定義的參數。
+
 app 用 MCP token 或唯讀的 `TRIP_READ_TOKEN` 呼叫 HTTP API。路由清單見[英文版的 Usage](README.md#usage)。
 
 已登入的人與 MCP token(唯讀 token 不行)可以把貼文連結或文字 `POST /api/saved/shares`。伺服器會讀它，把裡面的地點加進收藏。`GET /api/saved/shares` 顯示收件匣。

@@ -12,7 +12,7 @@ curl -fsS "$base/api/health" >/dev/null
 curl -fsS "$base/" | grep -q '.trip'
 curl -fsS "$base/privacy" | grep -q '隱私權政策'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/mcp" -d '{}')" = 401
-mcp() { curl -fsS -X POST "$base/mcp" -H "authorization: Bearer $token" -H 'content-type: application/json' -d "$1"; }
+mcp() { curl -fsS -X POST "$base/mcp" -H "authorization: Bearer $token" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d "$1"; }
 out=$(mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_trip","arguments":{"id":"ci","title":"CI","country":"jp","start_date":"2027-01-04","end_date":"2027-01-05"}}}')
 grep -q '"startDate' <<<"$out"
 out=$(mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_trips","arguments":{}}}')

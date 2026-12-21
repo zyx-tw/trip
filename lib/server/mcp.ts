@@ -1,3 +1,13 @@
+import {
+  createMcpHandler,
+  fromJsonSchema,
+  isLegacyRequest,
+  type JsonSchemaType,
+  McpServer,
+  WebStandardStreamableHTTPServerTransport,
+} from "@modelcontextprotocol/server"
+
+import packageJson from "../../package.json"
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
 import { addShare, listShares, resume } from "./inbox"
@@ -21,25 +31,43 @@ import {
   listPeople,
   listSaved,
   listTrips,
+  placeById,
   saveTrip,
   setMembers,
   tripCountry,
   updatePlace,
 } from "./trips"
 
-// MCP over streamable HTTP, without sessions or streams: each POST carries one
-// JSON-RPC message and gets one JSON answer.
-
-const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-
 type Args = Record<string, unknown>
 type Tool = {
   name: string
+  title: string
   description: string
   inputSchema: Record<string, unknown>
-  annotations?: Record<string, boolean>
+  annotations: Annotations
   run: (args: Args) => unknown
 }
+
+type Annotations = {
+  readOnlyHint: boolean
+  destructiveHint: boolean
+  idempotentHint: boolean
+  openWorldHint: boolean
+}
+// Every tool says whether it reads, changes or deletes, so a client can ask before it acts.
+const READ: Annotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+}
+const WRITE: Annotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: false,
+}
+const DELETE: Annotations = { ...WRITE, idempotentHint: true }
 
 const object = (
   properties: Record<string, unknown> = {},
@@ -270,24 +298,64 @@ function findStations(a: Args) {
   }
 }
 
+// A change that removes data or access runs only with confirm: the first call changes
+// nothing and answers what would happen and the exact confirm to send.
+function confirmed(confirm: unknown, expected: unknown, preview: () => string) {
+  if (confirm === expected) return
+  const sent =
+    confirm === undefined
+      ? ""
+      : ` confirm ${JSON.stringify(confirm)} does not match.`
+  throw new InputError(
+    `Nothing changed.${sent} ${preview()} Ask the person, then call again with confirm: ${JSON.stringify(expected)}.`
+  )
+}
+
+function tripPreview(id: unknown) {
+  const trip = getTrip(String(id))
+  if (!trip) throw new InputError(`no trip ${String(id)}`)
+  return `This deletes ${trip.title} (${trip.id}) with its ${trip.places.length} places, for good.`
+}
+
+function membersPreview(id: unknown, people: unknown) {
+  const trip = getTrip(String(id))
+  if (!trip) throw new InputError(`no trip ${String(id)}`)
+  const now = new Set(trip.members.map((m) => m.id))
+  const next = new Set(Array.isArray(people) ? people.map(String) : [])
+  const gain = [...next].filter((p) => !now.has(p) && p !== "owner")
+  const lose = [...now].filter((p) => !next.has(p))
+  return `${trip.title} (${trip.id}): adds ${gain.join(", ") || "no one"}, removes ${lose.join(", ") || "no one"}.`
+}
+
+function placesPreview(ids: unknown[]) {
+  const names = ids.map((id) => {
+    const p = placeById(String(id))
+    return p.nameZh || p.name
+  })
+  return `This deletes ${names.length} places for good: ${names.join(", ")}.`
+}
+
 const tools: Tool[] = [
   {
     name: "list_trips",
+    title: "List trips",
     description: "Every trip, newest first: id, title, country and dates.",
     inputSchema: object(),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: () => listTrips({ id: "owner", owner: true }),
   },
   {
     name: "get_trip",
+    title: "Read a trip",
     description:
       "One trip with all its places, ordered by day then position. Places without a day are saved. Each place carries its map links and its attendees (empty: everyone). members lists who may see the trip.",
     inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: (a) => withLinks(String(a.trip)),
   },
   {
     name: "save_trip",
+    title: "Save a trip",
     description: `Create a trip, or change the fields given on an existing one. A new trip needs title, country, and either both dates or an area. An area trip, such as a home city, has no dates: it shows the saved places inside the area, and the iPhone app opens it when the person is there. A trip has dates or an area, not both: giving one to a trip that has the other replaces it. Shortening the dates moves places on dropped days back to the saved places. Countries: ${Object.keys(COUNTRIES).join(", ")}.`,
     inputSchema: object(
       {
@@ -308,7 +376,7 @@ const tools: Tool[] = [
       },
       ["id"]
     ),
-    annotations: { idempotentHint: true },
+    annotations: { ...WRITE, idempotentHint: true },
     run: async (a) => {
       // The area's box comes from the map before anything is written.
       // Anything but a string goes on to saveTrip, which refuses it.
@@ -326,35 +394,55 @@ const tools: Tool[] = [
   },
   {
     name: "list_people",
+    title: "List people",
     description:
       "Everyone who has signed in to trip.zyx.tw: id, name and via. via auth.zyx.tw is someone the owner invited; via apple is anyone with an Apple ID, and the name is whatever they typed, so confirm with the owner who it is before adding them to a trip. The owner's id is owner. Someone new appears after their first sign-in.",
     inputSchema: object(),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: () => listPeople(),
   },
   {
     name: "set_trip_members",
+    title: "Set trip members",
     description:
-      "Set who besides the owner may see a trip, as user ids from list_people. Replaces the list; an empty list keeps the trip to the owner. Members only read.",
+      "Set who besides the owner may see a trip, as user ids from list_people. Replaces the list; an empty list keeps the trip to the owner. Members only read. Without confirm it changes nothing and says who would gain and lose the trip; call again with confirm set to the trip id.",
     inputSchema: object(
       {
         trip: str("The trip id."),
         people: { type: "array", maxItems: 50, items: { type: "string" } },
+        confirm: str(
+          "The trip id again, once the person agreed to the change."
+        ),
       },
       ["trip", "people"]
     ),
-    annotations: { idempotentHint: true },
-    run: (a) => setMembers(a.trip, a.people),
+    annotations: DELETE,
+    run: (a) => {
+      confirmed(a.confirm, a.trip, () => membersPreview(a.trip, a.people))
+      return setMembers(a.trip, a.people)
+    },
   },
   {
     name: "delete_trip",
-    description: "Delete a trip and all its places. Cannot be undone.",
-    inputSchema: object({ trip: str("The trip id.") }, ["trip"]),
-    annotations: { destructiveHint: true },
-    run: (a) => deleteTrip(a.trip),
+    title: "Delete a trip",
+    description:
+      "Delete a trip and all its places. Cannot be undone. Without confirm it deletes nothing and says what would go; call again with confirm set to the trip id.",
+    inputSchema: object(
+      {
+        trip: str("The trip id."),
+        confirm: str("The trip id again, once the person agreed to delete it."),
+      },
+      ["trip"]
+    ),
+    annotations: DELETE,
+    run: (a) => {
+      confirmed(a.confirm, a.trip, () => tripPreview(a.trip))
+      return deleteTrip(a.trip)
+    },
   },
   {
     name: "add_places",
+    title: "Add places",
     description:
       "Add 1 to 100 places in one call, to a trip or, without trip, to the saved places (收藏, one worldwide collection that every trip in the same country shows). Look up each place first and give its real coordinates, its official name in the country's language and a Traditional Chinese name. Open pages update at once.",
     inputSchema: object(
@@ -377,10 +465,12 @@ const tools: Tool[] = [
       },
       ["places"]
     ),
+    annotations: { ...WRITE, destructiveHint: false },
     run: (a) => addPlaces(a.trip ?? null, a.places),
   },
   {
     name: "update_place",
+    title: "Update a place",
     description:
       "Change the fields given on one place: move it to another day or position, fix its name or coordinates, add a note. day=null makes it a saved place again; a day on a saved place needs trip and moves it into that trip.",
     inputSchema: object(
@@ -391,11 +481,12 @@ const tools: Tool[] = [
       },
       ["id"]
     ),
-    annotations: { idempotentHint: true },
+    annotations: { ...WRITE, idempotentHint: true },
     run: (a) => updatePlace(a),
   },
   {
     name: "plan_route",
+    title: "Plan a route",
     description:
       "Trains and buses from one point to another on a date, from the Transitous timetable: up to 5 trips with each ride's name (for example あさま605号), stations and times in local time. Use it to pick a train, then write the choice in a place's note or time. Times are timetable data, not live.",
     inputSchema: object(
@@ -417,11 +508,12 @@ const tools: Tool[] = [
       },
       ["from", "to", "date"]
     ),
-    annotations: { readOnlyHint: true },
+    annotations: READ,
     run: planRoute,
   },
   {
     name: "find_stations",
+    title: "Find stations",
     description:
       "Railway and subway stations and their exits (出口, with the number on the sign, for example A3) around a point, from OpenStreetMap. Use it to tell someone which exit to take for a place.",
     inputSchema: object(
@@ -435,11 +527,12 @@ const tools: Tool[] = [
       },
       ["lat", "lng"]
     ),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: findStations,
   },
   {
     name: "station_departures",
+    title: "Station departures",
     description:
       "The next trains leaving a station, from now or from a date and time: time, line, where it goes, platform, and the line's status (遅延, 運転見合わせ) when it has one. Take the station's name and position from find_stations.",
     inputSchema: object(
@@ -454,19 +547,21 @@ const tools: Tool[] = [
       },
       ["name", "lat", "lng"]
     ),
-    annotations: { readOnlyHint: true },
+    annotations: READ,
     run: stationDepartures,
   },
   {
     name: "read_post",
+    title: "Read a post",
     description:
       "The author, caption and pictures of an Instagram or Threads post, from its link (share links work). On Threads, thread lists the author's own replies that continue the post, where a place's name often is. Use it when someone shares a post about a place: pick the places out of the caption and the thread, then find_place each. A long Instagram caption is cut at about 2000 characters.",
     inputSchema: object({ url: str("The post's https link.") }, ["url"]),
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    annotations: READ,
     run: (a) => readPost(a.url),
   },
   {
     name: "find_place",
+    title: "Find a place",
     description:
       "Candidate places with coordinates for an address or a name, best first. A name goes to Google Maps and Apple Maps, and each candidate carries the google_place_id and apple_place_id to give add_places; OpenStreetMap answers only when both find nothing. A Japanese street address goes to the national address register and lands on its block, without ids. A chain gives one candidate per branch: pick by the area the source names, or pass near.",
     inputSchema: object(
@@ -487,7 +582,7 @@ const tools: Tool[] = [
       },
       ["query"]
     ),
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    annotations: READ,
     run: (a) =>
       findPlace(
         a.query,
@@ -497,13 +592,14 @@ const tools: Tool[] = [
   },
   {
     name: "place_details",
+    title: "Place details",
     description:
       "A business's own photos (up to 4, best first), website, phone, Google rating and opening hours as one line, from its google_place_id. Give the photos to add_places or update_place at once: their addresses expire, and the server keeps a copy only of photos a place lists. note_lines are the hours and rating as note lines.",
     inputSchema: object(
       { google_place_id: str("From find_place or get_trip.") },
       ["google_place_id"]
     ),
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    annotations: READ,
     run: async (a) => {
       const d = await placeDetails(a.google_place_id)
       return { ...d, note_lines: detailLines(d) }
@@ -511,20 +607,23 @@ const tools: Tool[] = [
   },
   {
     name: "share_post",
+    title: "Share a post",
     description:
       "Put a post into the inbox, as the app's share button does: the server reads it, picks out the places with a model, finds each on the map with its business ids, and adds them to the saved places with the post as a page. Answers at once; list_shares shows how it went. To add places yourself instead, use read_post, find_place and add_places.",
     inputSchema: object({
       url: str("The post's https link."),
       text: str("Text from the post, for example read off a screenshot."),
     }),
+    annotations: { ...WRITE, destructiveHint: false },
     run: (a) => addShare(OWNER_VIEWER, { url: a.url, text: a.text }),
   },
   {
     name: "list_shares",
+    title: "List shares",
     description:
       "The inbox, newest first: each shared post with its status (waiting, reading, done, failed), the saved places it added, and why any place was skipped or the share failed.",
     inputSchema: object(),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: () => {
       resume()
       return { shares: listShares(OWNER_VIEWER) }
@@ -532,81 +631,99 @@ const tools: Tool[] = [
   },
   {
     name: "list_saved",
+    title: "List saved places",
     description:
       "The saved places (收藏) in every country, newest first, or nearest first from near. Each has its country; get_trip shows the ones in the trip's country too.",
     inputSchema: object({
       near: { ...point, description: "Sort by distance from this point." },
     }),
-    annotations: { readOnlyHint: true },
+    annotations: { ...READ, openWorldHint: false },
     run: (a) => ({ places: listSaved(OWNER_VIEWER, nearOf(a.near)) }),
   },
   {
     name: "delete_places",
-    description: "Delete places by id.",
+    title: "Delete places",
+    description:
+      "Delete places by id. Without confirm it deletes nothing and names the places; call again with confirm set to the number of ids.",
     inputSchema: object(
-      { ids: { type: "array", minItems: 1, items: { type: "string" } } },
+      {
+        ids: { type: "array", minItems: 1, items: { type: "string" } },
+        confirm: {
+          type: "integer",
+          description:
+            "How many places, once the person agreed to delete them.",
+        },
+      },
       ["ids"]
     ),
-    annotations: { destructiveHint: true },
-    run: (a) => deletePlaces(a.ids),
+    annotations: DELETE,
+    run: (a) => {
+      const ids = Array.isArray(a.ids) ? a.ids : []
+      confirmed(a.confirm, ids.length, () => placesPreview(ids))
+      return deletePlaces(a.ids)
+    },
   },
 ]
 
-const json = (body: unknown, status = 200) => Response.json(body, { status })
-const answer = (id: unknown, result: unknown) =>
-  json({ jsonrpc: "2.0", id, result })
-const fail = (id: unknown, code: number, message: string) =>
-  json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })
+const INSTRUCTIONS =
+  "Trips on trip.zyx.tw: a trip has days, a day has places in order. Look up real coordinates and official names before add_places. Write names and notes for a reader of Traditional Chinese (台灣用語). delete_trip, delete_places and set_trip_members change nothing until called again with confirm: ask the person first."
+
+// serverInfo.version is the package version (SemVer), which Release Please bumps.
+const VERSION: string = packageJson.version
+
+function makeServer() {
+  const server = new McpServer(
+    { name: "trip", version: VERSION },
+    { instructions: INSTRUCTIONS }
+  )
+  for (const t of tools)
+    server.registerTool(
+      t.name,
+      {
+        title: t.title,
+        description: t.description,
+        // The schemas forbid extra properties, so a call with an argument the tool
+        // does not define is refused.
+        inputSchema: fromJsonSchema<Args>(t.inputSchema as JsonSchemaType),
+        annotations: t.annotations,
+      },
+      async (args: Args) => {
+        try {
+          const result = await t.run(args ?? {})
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(result) }],
+          }
+        } catch (error) {
+          if (!(error instanceof InputError)) throw error
+          return {
+            content: [{ type: "text" as const, text: error.message }],
+            isError: true,
+          }
+        }
+      }
+    )
+  return server
+}
+
+// One stateless /mcp for both protocol eras. 2026-07-28 requests (a per-request _meta
+// envelope, server/discover) go to the SDK's handler; 2025-era requests (initialize, no
+// envelope) get a fresh server and plain JSON bodies. An unknown version is never echoed,
+// and a bad MCP-Protocol-Version header is a 400.
+const modern = createMcpHandler(makeServer, { legacy: "reject" })
 
 export async function handleMcp(req: Request): Promise<Response> {
-  let message: Args
-  try {
-    message = (await req.json()) as Args
-  } catch {
-    return fail(null, -32700, "parse error")
-  }
-  if (!message || typeof message !== "object" || Array.isArray(message))
-    return fail(null, -32600, "send one JSON-RPC request object")
-  const { id, method } = message
-  const params = (message.params ?? {}) as Args
-  // A notification has no id and gets no body.
-  if (id === undefined) return new Response(null, { status: 202 })
-  if (method === "initialize") {
-    const asked =
-      typeof params.protocolVersion === "string" ? params.protocolVersion : ""
-    return answer(id, {
-      protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
-      capabilities: { tools: {} },
-      serverInfo: { name: "trip", version: "1" },
-      instructions:
-        "Trips on trip.zyx.tw: a trip has days, a day has places in order. Look up real coordinates and official names before add_places. Write names and notes for a reader of Traditional Chinese (台灣用語).",
-    })
-  }
-  if (method === "ping") return answer(id, {})
-  if (method === "tools/list")
-    return answer(id, {
-      tools: tools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: t.inputSchema,
-        annotations: t.annotations,
-      })),
-    })
-  if (method === "tools/call") {
-    const tool = tools.find((t) => t.name === params.name)
-    if (!tool) return fail(id, -32602, `unknown tool ${String(params.name)}`)
-    try {
-      const result = await tool.run((params.arguments ?? {}) as Args)
-      return answer(id, {
-        content: [{ type: "text", text: JSON.stringify(result) }],
-      })
-    } catch (error) {
-      if (!(error instanceof InputError)) throw error
-      return answer(id, {
-        content: [{ type: "text", text: error.message }],
-        isError: true,
-      })
-    }
-  }
-  return fail(id, -32601, "method not found")
+  const body = await req
+    .clone()
+    .json()
+    .catch(() => undefined)
+  if (!(await isLegacyRequest(req.clone(), body))) return modern.fetch(req)
+  const server = makeServer()
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  })
+  await server.connect(transport)
+  const response = await transport.handleRequest(req, { parsedBody: body })
+  server.close().catch(() => {})
+  return response
 }

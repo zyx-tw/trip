@@ -760,6 +760,11 @@ export function addPlaces(
   )
 }
 
+/** One place by id, for a preview before a delete. */
+export function placeById(id: string, who: Viewer = OWNER_VIEWER) {
+  return requirePlace(id, who)
+}
+
 /** A place on a trip, or one `who` saved; another person's saved place answers like a missing one. */
 function requirePlace(
   id: unknown,
