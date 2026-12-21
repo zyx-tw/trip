@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.0](https://github.com/zyx-tw/trip/compare/v0.0.1...v0.1.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* confirm is no longer the trip id or the number of places; it is the code a dry run returns.
+* delete_trip, delete_places and set_trip_members need confirm, and extra arguments are refused.
+
+### Features
+
+* a warning on a place, and a yakiniku category ([#64](https://github.com/zyx-tw/trip/issues/64)) ([9ca6308](https://github.com/zyx-tw/trip/commit/9ca6308754f6742093483ceb4d9c5c0252e9b915)), closes [#63](https://github.com/zyx-tw/trip/issues/63)
+* confirm deletes with a dry run and a confirm code, the same shape as portal ([#75](https://github.com/zyx-tw/trip/issues/75)) ([e4e7e46](https://github.com/zyx-tw/trip/commit/e4e7e46498b624468e310a8d219bb818dde2d458))
+* **layout:** the zyx.tw frame standard from ui.zyx.tw ([#72](https://github.com/zyx-tw/trip/issues/72)) ([a10beaa](https://github.com/zyx-tw/trip/commit/a10beaa29c51394c87eaf63bb01ee44373aaf64b))
+* serve MCP 2026-07-28 next to 2025, confirm deletes, align tools with the MCP standard ([#74](https://github.com/zyx-tw/trip/issues/74)) ([9707f15](https://github.com/zyx-tw/trip/commit/9707f15832486558e5307519188368ef1ccf8b78))
+
+
+### Bug fixes
+
+* **corners:** keep the top corners fixed over a solid band on pages that scroll ([#69](https://github.com/zyx-tw/trip/issues/69)) ([e323904](https://github.com/zyx-tw/trip/commit/e3239049cebddef82a015e3b08f7f200776e648d))
+* **corners:** scroll the corners away instead of a fixed edge fade ([#67](https://github.com/zyx-tw/trip/issues/67)) ([0a958b8](https://github.com/zyx-tw/trip/commit/0a958b894700fdd2b76679314dd2cfbff58fe503))
+* **deps:** upgrade next to 16.5.3 ([#71](https://github.com/zyx-tw/trip/issues/71)) ([e9bdaf1](https://github.com/zyx-tw/trip/commit/e9bdaf124d184ebc6157b80e52ecb96cf7528176))
+* **layout:** theme-color is the page background ([#73](https://github.com/zyx-tw/trip/issues/73)) ([2319915](https://github.com/zyx-tw/trip/commit/23199154c99a827d627466f02f6ddc78b675a810))
+
 ## [0.0.1](https://github.com/zyx-tw/trip/compare/v0.0.1...v0.0.1) (2026-12-10)
 
 
