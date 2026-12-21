@@ -89,7 +89,7 @@ test("an unknown tool is a JSON-RPC error; an extra argument is refused", async 
   expect((await call("list_trips", { bogus: 1 })).isError).toBe(true)
 })
 
-test("delete_trip, delete_places and set_trip_members change nothing without confirm", async () => {
+test("delete_trip, delete_places and set_trip_members run only with a confirm code from a dry run", async () => {
   trips.saveTrip({
     id: "kyoto",
     title: "京都",
@@ -101,29 +101,75 @@ test("delete_trip, delete_places and set_trip_members change nothing without con
     { name: "金閣寺", name_zh: "金閣寺", lat: 35.0394, lng: 135.7292 },
   ]) as { id: string }[]
   const ids = added.map((p) => p.id)
+  const json = (r: { content: { text: string }[] }) =>
+    JSON.parse(r.content[0].text)
 
-  const preview = await call("delete_places", { ids })
-  expect(preview.isError).toBe(true)
-  expect(preview.content[0].text).toContain("金閣寺")
-  expect(preview.content[0].text).toContain("confirm: 1")
+  // Without a code: refused, nothing changes.
+  const bare = await call("delete_places", { ids })
+  expect(bare.isError).toBe(true)
+  expect(bare.content[0].text).toStartWith("confirm_required:")
   expect(trips.getTrip("kyoto")!.places.length).toBe(1)
-  expect((await call("delete_places", { ids, confirm: 2 })).isError).toBe(true)
 
-  const members = await call("set_trip_members", { trip: "kyoto", people: [] })
-  expect(members.isError).toBe(true)
-  expect(members.content[0].text).toContain('confirm: "kyoto"')
+  // A dry run changes nothing and returns the preview, the same fields as portal's.
+  const dry = await call("delete_places", { ids, dry_run: true })
+  expect(dry.isError).toBeUndefined()
+  const preview = json(dry)
+  expect(Object.keys(preview).sort()).toEqual(
+    [
+      "arguments",
+      "confirm",
+      "dry_run",
+      "expires_at",
+      "next",
+      "title",
+      "tool",
+      "would",
+    ].sort()
+  )
+  expect(preview).toMatchObject({
+    dry_run: true,
+    tool: "delete_places",
+    arguments: { ids },
+  })
+  expect(preview.would).toContain("金閣寺")
+  expect(trips.getTrip("kyoto")!.places.length).toBe(1)
 
-  const trip = await call("delete_trip", { trip: "kyoto" })
-  expect(trip.isError).toBe(true)
-  expect(trip.content[0].text).toContain("1 places")
+  // A code for other arguments, or a made-up one: confirm_mismatch.
+  const other = await call("set_trip_members", {
+    trip: "kyoto",
+    people: [],
+    confirm: preview.confirm,
+  })
+  expect(other.content[0].text).toStartWith("confirm_mismatch:")
+  expect(
+    (
+      await call("delete_places", {
+        ids,
+        confirm: "1999999999.aaaaaaaaaaaaaaaaaaaaaa",
+      })
+    ).content[0].text
+  ).toStartWith("confirm_mismatch:")
+
+  const members = json(
+    await call("set_trip_members", { trip: "kyoto", people: [], dry_run: true })
+  )
+  expect(members.would).toContain("京都")
+
+  const trip = json(await call("delete_trip", { trip: "kyoto", dry_run: true }))
+  expect(trip.would).toContain("1 places")
   expect(trips.getTrip("kyoto")).not.toBeNull()
 
+  // The code from the dry run runs exactly that call.
   expect(
-    (await call("delete_places", { ids, confirm: 1 })).isError
+    (await call("delete_places", { ids, confirm: preview.confirm })).isError
   ).toBeUndefined()
   expect(trips.getTrip("kyoto")!.places.length).toBe(0)
+  const again = json(
+    await call("delete_trip", { trip: "kyoto", dry_run: true })
+  )
   expect(
-    (await call("delete_trip", { trip: "kyoto", confirm: "kyoto" })).isError
+    (await call("delete_trip", { trip: "kyoto", confirm: again.confirm }))
+      .isError
   ).toBeUndefined()
   expect(trips.getTrip("kyoto")).toBeNull()
 })
