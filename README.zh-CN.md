@@ -48,7 +48,7 @@ agent 透过 `/mcp` 的 MCP 编辑旅程，使用 bearer token `TRIP_TOKEN`：
 | 交通 | `plan_route`、`find_stations`、`station_departures` |
 | 贴文 | `read_post`、`share_post`、`list_shares` |
 
-`delete_trip`、`delete_places` 与 `set_trip_members` 第一次调用不会改任何东西：它回复会发生什么，以及要送的 `confirm`。端点同时支持 MCP 2026-07-28 与 2025 的 `initialize`，并拒绝工具没定义的参数。
+`delete_trip`、`delete_places` 与 `set_trip_members` 要调用 2 次：带 `dry_run: true` 不改任何东西，返回预览和一组确认码；同样的参数加上 `confirm`(那组码，10 分钟内有效)才执行。没带码返回 `confirm_required`，码错或过期返回 `confirm_mismatch`。端点同时支持 MCP 2026-07-28 与 2025 的 `initialize`，并拒绝工具没定义的参数。
 
 app 用 MCP token 或唯读的 `TRIP_READ_TOKEN` 调用 HTTP API。路由清单见[英文版的 Usage](README.md#usage)。
 

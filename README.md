@@ -46,7 +46,7 @@ An agent edits trips over MCP at `/mcp`, with the bearer token `TRIP_TOKEN`:
 | Transit | `plan_route`, `find_stations`, `station_departures` |
 | Posts | `read_post`, `share_post`, `list_shares` |
 
-`delete_trip`, `delete_places` and `set_trip_members` change nothing on the first call: they answer what would happen and the `confirm` to send. The endpoint serves MCP 2026-07-28 and the 2025 `initialize` era, and refuses arguments a tool does not define.
+`delete_trip`, `delete_places` and `set_trip_members` take 2 calls: with `dry_run: true` they change nothing and return a preview and a confirm code; the same call with `confirm` set to that code (good for 10 minutes) runs. Without a code they answer `confirm_required`, with a wrong or expired one `confirm_mismatch`. The endpoint serves MCP 2026-07-28 and the 2025 `initialize` era, and refuses arguments a tool does not define.
 
 Apps use the HTTP API with the MCP token or the read-only `TRIP_READ_TOKEN`:
 

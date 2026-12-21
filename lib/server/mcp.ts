@@ -10,6 +10,14 @@ import {
 import packageJson from "../../package.json"
 import { COUNTRIES, country } from "../countries"
 import { CATEGORIES } from "../types"
+import { config } from "./config"
+import {
+  checkConfirm,
+  ConfirmRefusal,
+  type Confirmer,
+  confirmFields,
+  confirmKey,
+} from "./confirm"
 import { addShare, listShares, resume } from "./inbox"
 import {
   detailLines,
@@ -46,6 +54,9 @@ type Tool = {
   inputSchema: Record<string, unknown>
   annotations: Annotations
   run: (args: Args) => unknown
+  /** A tool that deletes or takes away access: what this call would do, for the
+   * dry run. Such a tool runs only with a confirm code (confirm.ts). */
+  would?: (args: Args) => string
 }
 
 type Annotations = {
@@ -298,19 +309,6 @@ function findStations(a: Args) {
   }
 }
 
-// A change that removes data or access runs only with confirm: the first call changes
-// nothing and answers what would happen and the exact confirm to send.
-function confirmed(confirm: unknown, expected: unknown, preview: () => string) {
-  if (confirm === expected) return
-  const sent =
-    confirm === undefined
-      ? ""
-      : ` confirm ${JSON.stringify(confirm)} does not match.`
-  throw new InputError(
-    `Nothing changed.${sent} ${preview()} Ask the person, then call again with confirm: ${JSON.stringify(expected)}.`
-  )
-}
-
 function tripPreview(id: unknown) {
   const trip = getTrip(String(id))
   if (!trip) throw new InputError(`no trip ${String(id)}`)
@@ -405,40 +403,32 @@ const tools: Tool[] = [
     name: "set_trip_members",
     title: "Set trip members",
     description:
-      "Set who besides the owner may see a trip, as user ids from list_people. Replaces the list; an empty list keeps the trip to the owner. Members only read. Without confirm it changes nothing and says who would gain and lose the trip; call again with confirm set to the trip id.",
+      "Set who besides the owner may see a trip, as user ids from list_people. Replaces the list; an empty list keeps the trip to the owner. Members only read. Needs a confirm code: call with dry_run: true first, show the person who gains and loses the trip, then call again with the code.",
     inputSchema: object(
       {
         trip: str("The trip id."),
         people: { type: "array", maxItems: 50, items: { type: "string" } },
-        confirm: str(
-          "The trip id again, once the person agreed to the change."
-        ),
       },
       ["trip", "people"]
     ),
     annotations: DELETE,
-    run: (a) => {
-      confirmed(a.confirm, a.trip, () => membersPreview(a.trip, a.people))
-      return setMembers(a.trip, a.people)
-    },
+    would: (a) => membersPreview(a.trip, a.people),
+    run: (a) => setMembers(a.trip, a.people),
   },
   {
     name: "delete_trip",
     title: "Delete a trip",
     description:
-      "Delete a trip and all its places. Cannot be undone. Without confirm it deletes nothing and says what would go; call again with confirm set to the trip id.",
+      "Delete a trip and all its places. Cannot be undone. Needs a confirm code: call with dry_run: true first, show the person what would go, then call again with the code.",
     inputSchema: object(
       {
         trip: str("The trip id."),
-        confirm: str("The trip id again, once the person agreed to delete it."),
       },
       ["trip"]
     ),
     annotations: DELETE,
-    run: (a) => {
-      confirmed(a.confirm, a.trip, () => tripPreview(a.trip))
-      return deleteTrip(a.trip)
-    },
+    would: (a) => tripPreview(a.trip),
+    run: (a) => deleteTrip(a.trip),
   },
   {
     name: "add_places",
@@ -644,32 +634,55 @@ const tools: Tool[] = [
     name: "delete_places",
     title: "Delete places",
     description:
-      "Delete places by id. Without confirm it deletes nothing and names the places; call again with confirm set to the number of ids.",
+      "Delete places by id. Needs a confirm code: call with dry_run: true first, show the person the places, then call again with the code.",
     inputSchema: object(
       {
         ids: { type: "array", minItems: 1, items: { type: "string" } },
-        confirm: {
-          type: "integer",
-          description:
-            "How many places, once the person agreed to delete them.",
-        },
       },
       ["ids"]
     ),
     annotations: DELETE,
-    run: (a) => {
-      const ids = Array.isArray(a.ids) ? a.ids : []
-      confirmed(a.confirm, ids.length, () => placesPreview(ids))
-      return deletePlaces(a.ids)
-    },
+    would: (a) => placesPreview(Array.isArray(a.ids) ? a.ids : []),
+    run: (a) => deletePlaces(a.ids),
   },
 ]
 
 const INSTRUCTIONS =
-  "Trips on trip.zyx.tw: a trip has days, a day has places in order. Look up real coordinates and official names before add_places. Write names and notes for a reader of Traditional Chinese (台灣用語). delete_trip, delete_places and set_trip_members change nothing until called again with confirm: ask the person first."
+  "Trips on trip.zyx.tw: a trip has days, a day has places in order. Look up real coordinates and official names before add_places. Write names and notes for a reader of Traditional Chinese (台灣用語). delete_trip, delete_places and set_trip_members take 2 calls: dry_run: true returns a preview and a confirm code; ask the person, then call again with the same arguments and that code."
 
 // serverInfo.version is the package version (SemVer), which Release Please bumps.
 const VERSION: string = packageJson.version
+
+// A tool with a confirm step also takes dry_run and confirm (confirm.ts).
+function schemaOf(t: Tool) {
+  if (!t.would) return t.inputSchema
+  const s = t.inputSchema as { properties?: Record<string, unknown> }
+  return {
+    ...t.inputSchema,
+    properties: { ...s.properties, ...confirmFields },
+  }
+}
+
+// Every MCP call is the owner's (TRIP_TOKEN); the key comes from that token, so a
+// new token voids the codes it signed.
+function confirmer(): Confirmer {
+  return {
+    key: confirmKey(config().token ?? "", "trip-mcp-confirm"),
+    caller: "owner",
+  }
+}
+
+async function runTool(t: Tool, args: Args) {
+  if (!t.would) return t.run(args)
+  const would = t.would
+  const step = checkConfirm(
+    { name: t.name, title: t.title, would: (a) => would(a as Args) },
+    confirmer(),
+    args as Record<string, unknown>
+  )
+  if ("preview" in step) return step.preview
+  return t.run(step.run as Args)
+}
 
 function makeServer() {
   const server = new McpServer(
@@ -684,17 +697,18 @@ function makeServer() {
         description: t.description,
         // The schemas forbid extra properties, so a call with an argument the tool
         // does not define is refused.
-        inputSchema: fromJsonSchema<Args>(t.inputSchema as JsonSchemaType),
+        inputSchema: fromJsonSchema<Args>(schemaOf(t) as JsonSchemaType),
         annotations: t.annotations,
       },
       async (args: Args) => {
         try {
-          const result = await t.run(args ?? {})
+          const result = await runTool(t, args ?? {})
           return {
             content: [{ type: "text" as const, text: JSON.stringify(result) }],
           }
         } catch (error) {
-          if (!(error instanceof InputError)) throw error
+          if (!(error instanceof InputError || error instanceof ConfirmRefusal))
+            throw error
           return {
             content: [{ type: "text" as const, text: error.message }],
             isError: true,
